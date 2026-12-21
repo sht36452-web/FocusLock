@@ -1,66 +1,51 @@
 package com.focuslock.app
 
 import android.accessibilityservice.AccessibilityService
-import android.content.Intent
-import android.os.Handler
-import android.os.Looper
+import android.os.*
 import android.view.accessibility.AccessibilityEvent
+import android.widget.Toast
 
 class FocusAccessibilityService : AccessibilityService() {
-    companion object {
-        const val PREFS = "focuslock_prefs"
-        const val BLOCKED = "blocked"
-        const val ACTIVE = "active"
-        const val END = "end"
-        const val HOURS = "hours"
-        const val TG_END = "telegram_end"
-        const val SESSION_BLOCKED = "session_blocked"
-        const val TG_PACKAGE = "telegram_package"
+    companion object { @Volatile var connected=false }
+    private val s by lazy { Session(this) }
+    private val handler=Handler(Looper.getMainLooper())
+    private var foreground=""
+    private val check=Runnable { enforce() }
+    private var last=-2000L
+    private val pulse=object:Runnable {
+        override fun run(){
+            val was=s.left()>0
+            s.schedule()
+            if(!was && s.left()>0) enforce()
+            handler.postDelayed(this,30000L)
+        }
     }
-
-    private val handler = Handler(Looper.getMainLooper())
-    private var foreground: String? = null
-    private var lastLocked = 0L
-    private val recheck = Runnable { enforce() }
-
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
-        val pkg = event.packageName?.toString() ?: return
-        if (pkg == "com.android.systemui") return
-        foreground = pkg
+    override fun onServiceConnected(){super.onServiceConnected();connected=true;handler.removeCallbacks(pulse);handler.post(pulse)}
+    override fun onAccessibilityEvent(event:AccessibilityEvent?) {
+        if(event?.eventType!=AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val pkg=event.packageName?.toString() ?: return
+        if(pkg=="com.android.systemui" || pkg=="android") return
+        foreground=pkg
+        s.schedule()
         enforce()
     }
-
     private fun enforce() {
-        handler.removeCallbacks(recheck)
-        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
-        val now = System.currentTimeMillis()
-        if (!prefs.getBoolean(ACTIVE, false)) return
-        val end = prefs.getLong(END, 0)
-        if (now >= end) {
-            prefs.edit().putBoolean(ACTIVE, false).remove(TG_END).apply()
+        handler.removeCallbacks(check)
+        if(s.left()==0L || foreground==packageName || foreground !in s.set("session_blocked")) return
+        if(Rules.allowed(foreground,s.str("pass"),s.now(),s.num("until"),s.num("end"))) {
+            handler.postDelayed(check,s.passLeft().coerceIn(1L,1000L))
             return
         }
-        val pkg = foreground ?: return
-        if (pkg == packageName || pkg !in (prefs.getStringSet(SESSION_BLOCKED, emptySet()) ?: emptySet())) return
-        val accessEnd = prefs.getLong(TG_END, 0)
-        if (pkg == prefs.getString(TG_PACKAGE, null) && now < accessEnd) {
-            handler.postDelayed(recheck, (minOf(accessEnd, end) - now).coerceAtLeast(1))
+        val tick=SystemClock.elapsedRealtime()
+        if(tick-last<500L) {
+            handler.postDelayed(check,501L-(tick-last))
             return
         }
-        if (now - lastLocked < 500) return
-        lastLocked = now
-        try {
-            startActivity(Intent(this, LockActivity::class.java).addFlags(
-                Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
-        } catch (_: Exception) {
-            performGlobalAction(GLOBAL_ACTION_HOME)
-        }
+        last=tick
+        s.p.edit().putLong("attempts",s.num("attempts")+1).putLong("tries",s.num("tries")+1).apply()
+        performGlobalAction(GLOBAL_ACTION_HOME)
+        Toast.makeText(this,"زمان تمرکز است • برای جزوه از FocusLock دسترسی بگیر",Toast.LENGTH_SHORT).show()
     }
-
-    override fun onInterrupt() = Unit
-    override fun onDestroy() {
-        handler.removeCallbacksAndMessages(null)
-        super.onDestroy()
-    }
+    override fun onInterrupt() {}
+    override fun onDestroy() { connected=false; handler.removeCallbacksAndMessages(null); super.onDestroy() }
 }

@@ -12,11 +12,24 @@ android {
     }
     namespace = "com.focuslock.app"
     compileSdk = 35
+    // A maintained installation can use an external signing key without committing it.
+    val keyPath = System.getenv("FOCUSLOCK_KEYSTORE")
+    if (!keyPath.isNullOrBlank()) {
+        val persistent = signingConfigs.create("persistent") {
+            storeFile = file(keyPath)
+            storePassword = requireNotNull(System.getenv("FOCUSLOCK_STORE_PASSWORD"))
+            keyAlias = requireNotNull(System.getenv("FOCUSLOCK_ALIAS"))
+            keyPassword = requireNotNull(System.getenv("FOCUSLOCK_KEY_PASSWORD"))
+        }
+        buildTypes.getByName("release").signingConfig = persistent
+    }
     defaultConfig {
         applicationId = "com.focuslock.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 3
+        versionName = "3.0"
     }
 }
+
+dependencies { testImplementation("junit:junit:4.13.2") }
