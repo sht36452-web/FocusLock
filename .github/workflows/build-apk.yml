@@ -12,6 +12,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -32,14 +33,14 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install SDK
-        run: sdkmanager 'platform-tools' 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager --licenses || true
+          sdkmanager 'platform-tools' 'platforms;android-35' 'build-tools;35.0.0'
 
       - name: Build APK
-        run: gradle --no-daemon -p project :app:assembleDebug
+        run: |
+          gradle --no-daemon -p project :app:assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -47,3 +48,4 @@ jobs:
           name: FocusLock-APK
           path: project/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+          retention-days: 14
