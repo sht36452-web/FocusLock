@@ -7,3 +7,5 @@ Window events are best effort. No network permission. Split screen, other profil
 
 ## 3.0
 Custom numeric keypad and sheets, animated dial, optional trusted PIN or delayed exit, weekly window and Pomodoro phases, themes, PDF copies and reading position. Time includes breaks, while the study total excludes scheduled breaks. Automatic starts depend on Accessibility running and device wakefulness. Day boundaries use local time. No device management or uninstall protection. Only import trusted PDFs. The APK produced by CI uses a temporary debug certificate. Back up original files before changing builds.
+
+For stable release signing, keep a private keystore outside this checkout. Supply FOCUSLOCK_KEYSTORE (absolute path), FOCUSLOCK_STORE_PASSWORD, FOCUSLOCK_ALIAS and FOCUSLOCK_KEY_PASSWORD in a trusted environment. Run gradle -p android :app:assembleRelease. Keep the same keystore and increase versionCode on updates. Never add keys or passwords to the repository. Pull-request builds do not receive release credentials.

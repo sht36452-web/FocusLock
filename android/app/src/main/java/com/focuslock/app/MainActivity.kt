@@ -24,6 +24,8 @@ class MainActivity: Activity() {
     private val apps=linkedMapOf<String,String>()
     private val handler=Handler(Looper.getMainLooper())
     private var page=0
+    private var position=0
+    private var viewport:ScrollView?=null
     private var length=50
     private var goal=""
     private var limit=5
@@ -69,7 +71,7 @@ class MainActivity: Activity() {
         val n=(ms+999)/1000
         return String.format(Locale.US,"%02d:%02d:%02d",n/3600,n/60%60,n%60)
     }
-    private fun enabled()=Settings.Secure.getString(contentResolver,Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+    private fun enabled()=FocusAccessibilityService.connected && Settings.Secure.getString(contentResolver,Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
         .orEmpty().split(':').any { ComponentName.unflattenFromString(it)==ComponentName(this,FocusAccessibilityService::class.java) }
     private fun note(t:String) {
         val pop=label(t,15,night).apply { background=shape(mint);gravity=Gravity.CENTER;setPadding(dp(18),dp(13),dp(18),dp(13)) }
@@ -186,6 +188,7 @@ class MainActivity: Activity() {
     private fun show(index:Int) {
         sheet?.dismiss()
         currentFocus?.let { getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(it.windowToken,0) }
+        position=if(page==index && index==4)viewport?.scrollY ?: 0 else 0
         page=index; active=s.left()>0; refresh={}
         val root=box().apply {
             layoutDirection=View.LAYOUT_DIRECTION_RTL
@@ -202,12 +205,19 @@ class MainActivity: Activity() {
         header.addView(label(if(active)"●  در حال تمرکز" else "نسخه ۳",13,mint))
         root.addView(header)
         body=box().apply {setPadding(dp(16),0,dp(16),dp(18))}
-        val scroll=ScrollView(this)
+        val scroll=ScrollView(this);viewport=scroll
         scroll.addView(body)
         root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
         val nav=box(true).apply { setPadding(dp(8),dp(4),dp(8),dp(6)) }
         listOf("تمرکز","قفل‌ها","منابع","آمار","بیشتر").forEachIndexed { i,t ->
-            nav.part(button(t,if(i==index) mint else panel){show(i)})
+            val icon=listOf(R.drawable.tab0,R.drawable.tab1,R.drawable.tab2,R.drawable.tab3,R.drawable.tab4)[i]
+            nav.part(button(t,if(i==index) mint else night){show(i)}.apply {
+                val glyph=getDrawable(icon)?.mutate()
+                glyph?.setTint(if(i==index) night else soft)
+                setCompoundDrawablesWithIntrinsicBounds(null,glyph,null,null)
+                compoundDrawablePadding=dp(3);textSize=12f
+                setPadding(0,dp(9),0,dp(8))
+            })
         }
         root.addView(nav)
         when(index) {
@@ -219,6 +229,7 @@ class MainActivity: Activity() {
         }
         setContentView(root)
         root.requestApplyInsets()
+        if(position>0)scroll.post {scroll.scrollTo(0,position)}
         if(!motion)return
         body.alpha=0.25f;body.translationY=dp(9).toFloat()
         body.animate().translationY(0f).alpha(1f).setDuration(220).start()
@@ -360,6 +371,22 @@ class MainActivity: Activity() {
             all.part(button("انتخاب همه"){selected.addAll(apps.keys);s.p.edit().putStringSet("blocked",selected.toSet()).apply();draw()})
             all.part(button("پاک کردن انتخاب"){selected.clear();s.p.edit().putStringSet("blocked",emptySet<String>()).apply();draw()})
             put(all)
+            val group=box(true)
+            group.part(button("مرورگرها +"){
+                val found=packageManager.queryIntentActivities(Intent(Intent.ACTION_VIEW,Uri.parse("https://example.org/")).addCategory(Intent.CATEGORY_BROWSABLE),android.content.pm.PackageManager.MATCH_ALL)
+                    .map { it.activityInfo.packageName }.filter {it in apps}
+                selected.addAll(found)
+                s.p.edit().putStringSet("blocked",selected.toSet()).apply();draw()
+                note("${found.size} مرورگر شناسایی شد. کل مرورگر بسته می‌شود.")
+            })
+            group.part(button("بازی‌ها +"){
+                val games=apps.keys.filter {runCatching {packageManager.getApplicationInfo(it,0).category==android.content.pm.ApplicationInfo.CATEGORY_GAME}.getOrDefault(false)}
+                selected.addAll(games)
+                s.p.edit().putStringSet("blocked",selected.toSet()).apply();draw()
+                note("${games.size} بازی شناسایی شد")
+            })
+            put(group)
+            put(button("ذخیره یا بازیابی فهرست‌ها",lilac){profiles()})
         }
         put(field("جست‌وجوی برنامه…",""){query=it.trim();draw()})
         put(count);put(rows);draw()
@@ -403,6 +430,31 @@ class MainActivity: Activity() {
             row.part(label("$v دقیقه",13));put(row)
         }
         put(label("زمان بر اساس طول جلسه در روز ثبت پایان آن محاسبه می‌شود و میزان مطالعه واقعی را اندازه نمی‌گیرد.",13,soft))
+    }
+    private fun profiles(){
+        modal("فهرست‌های من"){col,d->
+            col.addView(label("هر فهرست را با برنامه‌های انتخاب‌شده ذخیره کن. بازیابی جایگزین انتخاب فعلی می‌شود.",14,soft))
+            listOf("درس","امتحان","شب").forEachIndexed {i,title->
+                val key="profile"+i
+                val items=s.set(key).intersect(apps.keys)
+                col.addView(label(title+"   •   "+items.size,16,mint))
+                val r=box(true)
+                r.part(button("ذخیره",night){
+                    confirm("ذخیره در "+title,"فهرست قبلی این بخش جایگزین می‌شود.","ذخیره"){
+                        if(s.left()==0L)s.p.edit().putStringSet(key,selected.toSet()).apply()
+                        profiles()
+                    }
+                })
+                if(s.p.contains(key))r.part(button("بازیابی",mint){
+                    if(s.left()==0L){
+                        selected.clear();selected.addAll(items)
+                        s.p.edit().putStringSet("blocked",selected.toSet()).apply()
+                        d.dismiss();show(1)
+                    }
+                })
+                col.addView(r)
+            }
+        }
     }
     private fun modeName()=listOf("بدون لغو","با تأخیر","رمز همراه")[s.opt("mode")]
     private fun digest(pin:String,salt:String):String {
@@ -461,6 +513,7 @@ class MainActivity: Activity() {
     }
     private fun settings(){
         put(label("استودیوی تمرکز",23))
+        put(label(if(enabled())"●   سرویس متصل است" else "○   سرویس متصل نیست",15,if(enabled())mint else lilac))
         put(button("مجوزها و رفع مشکل دسترس‌پذیری"){permissions()})
         put(label("رنگ اصلی",16,soft))
         val palette=box(true)

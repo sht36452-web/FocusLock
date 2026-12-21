@@ -6,6 +6,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.widget.Toast
 
 class FocusAccessibilityService : AccessibilityService() {
+    companion object { @Volatile var connected=false }
     private val s by lazy { Session(this) }
     private val handler=Handler(Looper.getMainLooper())
     private var foreground=""
@@ -19,7 +20,7 @@ class FocusAccessibilityService : AccessibilityService() {
             handler.postDelayed(this,30000L)
         }
     }
-    override fun onServiceConnected(){super.onServiceConnected();handler.removeCallbacks(pulse);handler.post(pulse)}
+    override fun onServiceConnected(){super.onServiceConnected();connected=true;handler.removeCallbacks(pulse);handler.post(pulse)}
     override fun onAccessibilityEvent(event:AccessibilityEvent?) {
         if(event?.eventType!=AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg=event.packageName?.toString() ?: return
@@ -46,5 +47,5 @@ class FocusAccessibilityService : AccessibilityService() {
         Toast.makeText(this,"زمان تمرکز است • برای جزوه از FocusLock دسترسی بگیر",Toast.LENGTH_SHORT).show()
     }
     override fun onInterrupt() {}
-    override fun onDestroy() { handler.removeCallbacksAndMessages(null); super.onDestroy() }
+    override fun onDestroy() { connected=false; handler.removeCallbacksAndMessages(null); super.onDestroy() }
 }
