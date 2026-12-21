@@ -1,0 +1,59 @@
+package com.focuslock.app
+
+import android.content.Context
+import android.os.SystemClock
+import android.provider.Settings
+import java.text.SimpleDateFormat
+import java.util.*
+
+class Session(val ctx: Context) {
+    val p = ctx.getSharedPreferences("focuslock_prefs", Context.MODE_PRIVATE)
+    private val boot = Settings.Global.getInt(ctx.contentResolver, "boot_count", -1)
+    fun num(k:String) = p.getLong(k,0L)
+    fun str(k:String) = p.getString(k,"").orEmpty()
+    fun set(k:String) = p.getStringSet(k, emptySet()).orEmpty().toSet()
+    fun now():Long {
+        val wall = System.currentTimeMillis()
+        if (!p.getBoolean("active",false)) return wall
+        val tick = SystemClock.elapsedRealtime()
+        if (boot >= 0 && p.getInt("boot",-2) == boot)
+            return num("wall") + tick - num("tick")
+        p.edit().putInt("boot",boot).putLong("wall",wall).putLong("tick",tick).apply()
+        return wall
+    }
+    fun day(offset:Int=0):String {
+        val c=Calendar.getInstance()
+        c.add(Calendar.DATE,offset)
+        return SimpleDateFormat("yyyyMMdd",Locale.US).format(c.time)
+    }
+    fun left():Long {
+        if (!p.getBoolean("active",false)) return 0L
+        val remaining=num("end")-now()
+        if (remaining>0) return remaining
+        val k="done"+day()
+        p.edit().putBoolean("active",false).putLong(k,num(k)+num("length"))
+            .putLong("count",num("count")+1).remove("pass").remove("until").apply()
+        return 0L
+    }
+    fun start(minutes:Int,goal:String,blocked:Set<String>,limit:Int) {
+        if(left()>0 || blocked.isEmpty()) return
+        val wall=System.currentTimeMillis()
+        val length=minutes*Rules.MIN
+        p.edit().putLong("wall",wall).putLong("tick",SystemClock.elapsedRealtime())
+            .putInt("boot",boot).putLong("length",length).putLong("end",wall+length)
+            .putBoolean("active",true).putString("goal",goal).putInt("limit",limit)
+            .putStringSet("blocked",blocked.toSet()).putStringSet("session_blocked",blocked.toSet())
+            .remove("pass").remove("until").putLong("tries",0).apply()
+    }
+    fun waitTime()=(Rules.next(num("older"),num("reserved"))-now()).coerceAtLeast(0L)
+    fun grant(pkg:String):Boolean {
+        if(left()==0L || pkg !in set("session_blocked") || waitTime()>0) return false
+        val t=now()
+        val end=minOf(num("end"),t+p.getInt("limit",5)*Rules.MIN)
+        p.edit().putLong("older",num("latest")).putLong("latest",t)
+            .putLong("reserved",end).putLong("until",end).putString("pass",pkg)
+            .putLong("passes",num("passes")+1).apply()
+        return true
+    }
+    fun passLeft()=(num("until")-now()).coerceAtLeast(0L)
+}
