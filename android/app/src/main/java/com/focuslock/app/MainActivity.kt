@@ -11,6 +11,12 @@ import android.text.*
 import android.view.*
 import android.widget.*
 import java.util.Locale
+import android.net.Uri
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.RippleDrawable
+import android.content.res.ColorStateList
+import android.os.SystemClock
+import android.view.inputmethod.InputMethodManager
 
 class MainActivity: Activity() {
     private val s by lazy { Session(this) }
@@ -23,10 +29,13 @@ class MainActivity: Activity() {
     private var limit=5
     private var active=false
     private var refresh:()->Unit={}
-    private val night=Color.rgb(14,19,36)
-    private val panel=Color.rgb(26,34,57)
-    private val mint=Color.rgb(98,234,197)
-    private val lilac=Color.rgb(192,174,255)
+    private val night get()=if(s.opt("black")==1) Color.BLACK else 0xff0c1020.toInt()
+    private val panel get()=if(s.opt("black")==1) 0xff18191e.toInt() else 0xff1a223b.toInt()
+    private val tones=listOf("#67EAD0","#FFB781","#BDA6FF","#93D4FF","#FF9DB9","#D1ED86")
+    private val mint get()=Color.parseColor(tones[s.opt("tone")])
+    private val lilac get()=Color.parseColor(tones[(s.opt("tone")+2)%tones.size])
+    private val motion get()=s.opt("still")==0 && android.animation.ValueAnimator.areAnimatorsEnabled()
+    private var sheet:Dialog?=null
     private val soft=Color.rgb(185,196,219)
     private lateinit var body:LinearLayout
     private fun dp(i:Int)=(i*resources.displayMetrics.density).toInt()
@@ -40,9 +49,14 @@ class MainActivity: Activity() {
         if(n>=18) typeface=Typeface.DEFAULT_BOLD
     }
     private fun button(t:String,c:Int=panel,click:()->Unit)=label(t,14,if(c==mint||c==lilac) night else Color.WHITE).apply {
-        gravity=Gravity.CENTER; background=shape(c,15); minimumHeight=dp(49)
+        gravity=Gravity.CENTER; background=RippleDrawable(ColorStateList.valueOf(0x33ffffff),shape(c,16),null); minimumHeight=dp(49)
         typeface=Typeface.DEFAULT_BOLD
-        setOnClickListener { click() }
+        isFocusable=true
+        setOnClickListener {
+            if(s.opt("quiet")==0)performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            if(motion){scaleX=.95f;scaleY=.95f;animate().scaleX(1f).scaleY(1f).setDuration(140).start()}
+            click()
+        }
     }
     private fun LinearLayout.part(v:View,w:Float=1f) {
         addView(v,LinearLayout.LayoutParams(0,-2,w).apply {setMargins(dp(2),dp(3),dp(2),dp(3))})
@@ -57,10 +71,79 @@ class MainActivity: Activity() {
     }
     private fun enabled()=Settings.Secure.getString(contentResolver,Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
         .orEmpty().split(':').any { ComponentName.unflattenFromString(it)==ComponentName(this,FocusAccessibilityService::class.java) }
-    private fun note(t:String)=Toast.makeText(this,t,Toast.LENGTH_SHORT).show()
+    private fun note(t:String) {
+        val pop=label(t,15,night).apply { background=shape(mint);gravity=Gravity.CENTER;setPadding(dp(18),dp(13),dp(18),dp(13)) }
+        val host=(sheet?.window ?: window).decorView as ViewGroup
+        val frame=FrameLayout(this)
+        frame.addView(pop,FrameLayout.LayoutParams(-2,-2,Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {topMargin=dp(68)})
+        host.addView(frame,-1,-1)
+        handler.postDelayed({host.removeView(frame)},2400)
+    }
+    private fun modal(title:String,build:(LinearLayout,Dialog)->Unit) {
+        sheet?.dismiss()
+        val d=Dialog(this,android.R.style.Theme_Material_NoActionBar)
+        sheet=d
+        val col=box().apply {
+            layoutDirection=View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(18),dp(14),dp(18),dp(32));background=shape(panel,28)
+        }
+        col.addView(View(this).apply {background=shape(soft)},LinearLayout.LayoutParams(dp(42),dp(4)).apply {gravity=Gravity.CENTER_HORIZONTAL})
+        val head=box(true);head.part(label(title,19));head.addView(button("  ×  ",night){d.dismiss()},dp(48),dp(48));col.addView(head)
+        build(col,d)
+        d.setContentView(ScrollView(this).apply {addView(col)})
+        d.setOnDismissListener {if(sheet===d)sheet=null}
+        d.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT));setGravity(Gravity.BOTTOM)
+            addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);setDimAmount(.65f)
+            setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }
+        d.show()
+        d.window?.setLayout(-1,-2)
+        if(motion){col.translationY=dp(180).toFloat();col.animate().translationY(0f).setDuration(270).start()}
+    }
     private fun confirm(title:String,msg:String,ok:String,action:()->Unit) {
-        AlertDialog.Builder(this).setTitle(title).setMessage(msg).setPositiveButton(ok){_,_->action()}
-            .setNegativeButton("بازگشت",null).show()
+        modal(title){v,d->
+            v.addView(label(msg,15,soft))
+            val r=box(true);r.part(button(ok,mint){d.dismiss();action()},2f)
+            r.part(button("بازگشت",night){d.dismiss()});v.addView(r)
+        }
+    }
+    private fun digits(title:String,low:Int,high:Int,pin:Boolean=false,done:(String)->Unit) {
+        modal(title){v,d->
+            if(pin)d.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            var value=""
+            val readout=label("—",30,mint).apply {gravity=Gravity.CENTER;textDirection=View.TEXT_DIRECTION_LTR}
+            v.addView(readout)
+            val hint=label(if(pin)"رمز شش‌رقمی" else "از $low تا $high",14,soft).apply {gravity=Gravity.CENTER}
+            v.addView(hint)
+            listOf("123","456","789","C0⌫").forEach { line->
+                val r=box(true).apply {layoutDirection=View.LAYOUT_DIRECTION_LTR}
+                line.forEach { ch->r.part(button(ch.toString(),night){
+                    value=when(ch){
+                        'C'->""
+                        '⌫'->value.dropLast(1)
+                        else->if(value.length<(if(pin)6 else high.toString().length))value+ch else value
+                    }
+                    readout.text=(if(pin)"●".repeat(value.length) else value).ifBlank{"—"}
+                }) }
+                v.addView(r)
+            }
+            v.addView(button("تأیید",mint){
+                if(if(pin)value.length==6 else (value.toIntOrNull() ?: -1) in low..high){
+                    d.dismiss();done(value)
+                }else hint.text=if(pin)"۶ رقم وارد کن" else "عددی بین $low و $high لازم است"
+            })
+        }
+    }
+    private fun permissions(){
+        modal("فعال کردن قفل"){v,d->
+            v.addView(label("FocusLock نام بستهٔ برنامهٔ فعال را بررسی می‌کند و موقع ورود به برنامهٔ بسته، تو را به خانه برمی‌گرداند. دسترسی به محتوای پنجره‌ها درخواست نمی‌شود. فقط اگر به این نسخه اعتماد داری ادامه بده.",14,soft))
+            v.addView(label("۱   اگر گزینه خاکستری است",17,mint))
+            v.addView(label("در اطلاعات برنامه، از منوی سه‌نقطه «اجازه دادن به تنظیمات محدودشده» را در صورت وجود انتخاب کن. نام گزینه در بعضی گوشی‌ها فرق دارد.",14))
+            v.addView(button("اطلاعات FocusLock",night){startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+packageName)))})
+            v.addView(label("۲   دسترس‌پذیری ← برنامه‌های دانلودشده ← FocusLock",15))
+            v.addView(button("باز کردن دسترس‌پذیری",mint){d.dismiss();startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))})
+        }
     }
     override fun onCreate(state:Bundle?) {
         super.onCreate(state)
@@ -101,6 +184,8 @@ class MainActivity: Activity() {
     override fun onResume(){super.onResume();handler.post(tick)}
     override fun onPause(){handler.removeCallbacks(tick);super.onPause()}
     private fun show(index:Int) {
+        sheet?.dismiss()
+        currentFocus?.let { getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(it.windowToken,0) }
         page=index; active=s.left()>0; refresh={}
         val root=box().apply {
             layoutDirection=View.LAYOUT_DIRECTION_RTL
@@ -114,14 +199,14 @@ class MainActivity: Activity() {
         header.setPadding(dp(12),0,dp(12),0)
         header.addView(ImageView(this).apply { setImageResource(R.drawable.mark) },dp(58),dp(58))
         header.part(label("FocusLock",21).apply {gravity=Gravity.RIGHT})
-        header.addView(label(if(active)"●  در حال تمرکز" else "نسخه ۲",13,mint))
+        header.addView(label(if(active)"●  در حال تمرکز" else "نسخه ۳",13,mint))
         root.addView(header)
         body=box().apply {setPadding(dp(16),0,dp(16),dp(18))}
         val scroll=ScrollView(this)
         scroll.addView(body)
         root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
         val nav=box(true).apply { setPadding(dp(8),dp(4),dp(8),dp(6)) }
-        listOf("تمرکز","برنامه‌ها","جزوه‌ها","گزارش").forEachIndexed { i,t ->
+        listOf("تمرکز","قفل‌ها","منابع","آمار","بیشتر").forEachIndexed { i,t ->
             nav.part(button(t,if(i==index) mint else panel){show(i)})
         }
         root.addView(nav)
@@ -129,30 +214,18 @@ class MainActivity: Activity() {
             0->home()
             1->catalog(false)
             2->catalog(true)
-            else->stats()
+            3->stats()
+            else->settings()
         }
         setContentView(root)
         root.requestApplyInsets()
+        if(!motion)return
         body.alpha=0.25f;body.translationY=dp(9).toFloat()
         body.animate().translationY(0f).alpha(1f).setDuration(220).start()
     }
-    private inner class Dial:View(this@MainActivity) {
-        val paint=Paint(Paint.ANTI_ALIAS_FLAG)
-        override fun onDraw(canvas:Canvas) {
-            val x=width/2f;val y=height/2f;val radius=minOf(x,y)-dp(14)
-            if(radius<=0)return
-            val rect=RectF(x-radius,y-radius,x+radius,y+radius)
-            paint.style=Paint.Style.STROKE;paint.strokeWidth=dp(10).toFloat();paint.strokeCap=Paint.Cap.ROUND
-            paint.color=Color.rgb(49,62,90);canvas.drawOval(rect,paint)
-            val fraction=if(active) (s.left().toFloat()/s.num("length").coerceAtLeast(1L)).coerceIn(0f,1f) else 1f
-            paint.shader=SweepGradient(x,y,intArrayOf(mint,lilac,mint),null)
-            canvas.drawArc(rect,-90f,360f*fraction,false,paint)
-            paint.shader=null
-        }
-    }
     private fun home() {
-        val dial=Dial()
-        val clock=label("",31).apply { gravity=Gravity.CENTER;typeface=Typeface.MONOSPACE; textDirection=View.TEXT_DIRECTION_LTR }
+        val dial=Orbit(this,mint,lilac,motion)
+        val clock=label("",29).apply { gravity=Gravity.CENTER;typeface=Typeface.MONOSPACE; textDirection=View.TEXT_DIRECTION_LTR }
         val hero=card()
         hero.background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(Color.rgb(37,47,78),panel)).apply {cornerRadius=dp(26).toFloat()}
         hero.addView(label(if(active) s.str("goal").ifBlank{"مطالعه"} else "برای چه مدت تمرکز می‌کنی؟",18).apply {gravity=Gravity.CENTER})
@@ -161,49 +234,56 @@ class MainActivity: Activity() {
         face.addView(clock,FrameLayout.LayoutParams(-1,-2,Gravity.CENTER))
         face.addView(label(if(active)"زمان باقی‌مانده" else "مدت جلسه",13,soft).apply {gravity=Gravity.CENTER},
             FrameLayout.LayoutParams(-1,-2,Gravity.CENTER).apply {topMargin=dp(37)})
-        hero.addView(face,-1,dp(226))
-        val permission=button("فعال‌سازی دسترس‌پذیری",lilac){
-            confirm("اجازهٔ مسدودسازی","برای بازگرداندن تو به صفحه اصلی، نام بستهٔ برنامهٔ فعال بررسی می‌شود. محتوای پنجره‌ها خوانده نمی‌شود. در تنظیمات، FocusLock را فعال کن.","تنظیمات"){
-                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            }
-        }
+        hero.addView(face,-1,dp(248))
+        val phase=label("",14,mint).apply {gravity=Gravity.CENTER}
+        hero.addView(phase)
+        val permission=button("راهنمای دسترسی و رفع گزینهٔ خاکستری",lilac){permissions()}
         put(permission)
         val detail=label("",14,soft)
         if(active) {
             put(button("دسترسی درسی به یک برنامه",mint){show(2)})
             put(detail)
             put(button("مشاهدهٔ برنامه‌های قفل‌شده"){ show(1) })
-            put(label("تا پایان زمان، امکان لغو جلسه و تغییر فهرست در برنامه وجود ندارد. تماس و تنظیمات دستگاه در دسترس می‌مانند.",14,soft))
+            put(label("تماس و تنظیمات دستگاه آزاد می‌مانند. استراحت، برنامه‌های مسدود را باز نمی‌کند.",14,soft))
+            exitOptions()
         } else {
             val row=box(true)
             listOf(25,50,90).forEach { n->row.part(button("$n دقیقه",if(length==n) mint else night){length=n;show(0)}) }
             row.part(button("دلخواه",night){
-                val input=EditText(this).apply {inputType=2;setText(length.toString());selectAll()}
-                AlertDialog.Builder(this).setTitle("مدت به دقیقه • ۱ تا ۱۰۰۸۰").setView(input)
-                    .setPositiveButton("ثبت"){_,_->val n=input.text.toString().toIntOrNull()
-                        if(n!=null && n in 1..10080){length=n;show(0)} else note("مدت نامعتبر است")}.show()
+                digits("مدت جلسه به دقیقه",1,10080){length=it.toInt();show(0)}
             })
             hero.addView(row)
             put(field("هدف امروز، مثلاً مرور فصل دوم",goal){goal=it})
             put(button("انتخاب برنامه‌ها   •   ${selected.size} مورد"){show(1)})
+            if(s.opt("closed")==0){
             put(label("مدت هر دسترسی درسی",15,soft))
             val options=box(true)
             listOf(2,5,10,15).forEach { n->options.part(button("$n دقیقه",if(limit==n) lilac else panel){limit=n;show(0)}) }
-            put(options)
+            put(options) } else put(label("دسترسی موقت خاموش است",14,lilac))
             put(button("شروع تمرکز",mint){
                 when {
                     !enabled()->permission.performClick()
                     selected.isEmpty()->show(1)
-                    else->confirm("شروع جلسهٔ سخت‌گیرانه؟","$length دقیقه با ${selected.size} برنامهٔ بسته. لغو درون برنامه ممکن نیست. برنامه‌های ضروری را بررسی کن. برای آزمون اول می‌توانی یک دقیقه انتخاب کنی.","شروع"){
+                    else->confirm("شروع جلسهٔ سخت‌گیرانه؟","$length دقیقه با ${selected.size} برنامهٔ بسته. روش خروج: ${modeName()}. برنامه‌های ضروری را بررسی کن. برای آزمون اول می‌توانی یک دقیقه انتخاب کنی.","شروع"){
                         if(enabled()){s.start(length,goal.trim(),selected,limit);show(0)}
                     }
                 }
             })
-            put(label("هر ۶۰ دقیقه دو نوبت مشترک برای همهٔ منابع، با ۱۰ دقیقه فاصله پس از هر نوبت. زمان از لحظهٔ تأیید حساب می‌شود.",13,soft))
+            if(s.opt("closed")==0)put(label("هر ۶۰ دقیقه دو نوبت مشترک برای همهٔ منابع، با ۱۰ دقیقه فاصله پس از هر نوبت. زمان از لحظهٔ تأیید حساب می‌شود.",13,soft))
         }
         refresh={
             val left=if(active)s.left() else length*60000L
-            clock.text=time(left);dial.invalidate()
+            clock.text=time(left)
+            dial.progress=if(active)(left.toFloat()/s.num("length").coerceAtLeast(1)).coerceIn(0f,1f) else 1f
+            if(!motion)dial.invalidate()
+            val work=s.opt("work");val rest=s.opt("rest",5)
+            val elapsed=(s.num("length")-left).coerceAtLeast(0)
+            phase.text=if(work==0)modeName()+"   /   تمرکز پیوسته" else if(!active)"$work دقیقه مطالعه  +  $rest دقیقه استراحت" else {
+                val pause=Plan.pause(elapsed,work,rest)
+                val cycle=(work+rest)*60000L
+                val next=(if(pause)cycle else work*60000L)-elapsed%cycle
+                (if(pause)"استراحت" else "مطالعه")+"   •   دور ${elapsed/cycle+1}   /   "+time(minOf(next,left))
+            }
             permission.visibility=if(enabled()) View.GONE else View.VISIBLE
             detail.text="${s.set("session_blocked").size} برنامهٔ بسته   •   ${s.num("tries")} تلاش مسدودشده\n"+passStatus()
         }
@@ -219,6 +299,7 @@ class MainActivity: Activity() {
         })
     }
     private fun passStatus()=when {
+        s.opt("closed")==1 -> "دسترسی موقت خاموش است"
         s.passLeft()>0 -> "دسترسی به ${apps[s.str("pass")]}  •  ${time(s.passLeft())}"
         s.waitTime()>0 -> "تا نوبت بعدی  ${time(s.waitTime())}"
         else -> "دسترسی درسی آماده است  •  $limit دقیقه"
@@ -226,6 +307,8 @@ class MainActivity: Activity() {
     private fun catalog(study:Boolean) {
         put(label(if(study)"منابع درسی" else "برنامه‌های مزاحم",22))
         if(study) {
+            library()
+            if(s.opt("closed")==1){put(label("دسترسی موقت خاموش است"));return}
             put(label("برای دیدن جزوه، هر برنامهٔ بسته را همین‌جا انتخاب کن. در این مدت تمام بخش‌های همان برنامه باز می‌شوند. برنامه‌های آزاد نیاز به سهمیه ندارند.",14,soft))
             if(!active){put(button("ابتدا یک جلسه شروع کن",mint){show(0)});return}
             val counter=label("",16,mint);put(counter)
@@ -254,13 +337,18 @@ class MainActivity: Activity() {
                     row.part(label(name,15).apply {maxLines=2;gravity=Gravity.RIGHT})
                     if(study) row.addView(button("  ورود  ",mint){open(pkg,name)})
                     else {
-                        val check=Switch(this).apply {isChecked=pkg in keys;isEnabled=!active}
-                        check.setOnCheckedChangeListener { _,yes->
-                            if(yes)selected.add(pkg) else selected.remove(pkg)
-                            s.p.edit().putStringSet("blocked",selected.toSet()).apply();update()
+                        val check=label("",13).apply {gravity=Gravity.CENTER}
+                        fun style(){
+                            val on=pkg in selected || active
+                            check.text=if(on)"✓  بسته" else "آزاد"
+                            check.background=shape(if(on)mint else night,14)
+                            check.setTextColor(if(on)night else soft)
                         }
-                        row.addView(check)
-                        if(!active)row.setOnClickListener {check.toggle()}
+                        style();row.addView(check,dp(72),dp(40))
+                        if(!active)row.setOnClickListener {
+                            if(!selected.remove(pkg))selected.add(pkg)
+                            s.p.edit().putStringSet("blocked",selected.toSet()).apply();update();style()
+                        }
                     }
                     rows.addView(row,LinearLayout.LayoutParams(-1,-2).apply {bottomMargin=dp(6)})
                 }
@@ -288,6 +376,18 @@ class MainActivity: Activity() {
     }
     private fun stats(){
         put(label("گزارش تمرکز",22))
+        val sum=s.num("total")/60000
+        val today=s.num("done"+s.day())/60000
+        val target=s.opt("target",120)
+        val goalCard=card()
+        goalCard.addView(label("امروز   •   $today از $target دقیقه",18,mint))
+        val strip=box(true)
+        repeat(12){i->strip.part(View(this).apply {minimumHeight=dp(12);background=shape(if(today*12>i*target)mint else night)})}
+        goalCard.addView(strip)
+        goalCard.addView(label("سطح ${1+sum/300}   /   $sum امتیاز   •   هر دقیقه یک امتیاز",14,soft))
+        goalCard.addView(label("${s.num("attempts")} ورود مسدود   •   ${s.num("cancelled")} خروج زودهنگام",14,soft))
+        val streak=(0..364).takeWhile {s.num("done"+s.day(-it))>0}.size
+        goalCard.addView(label("$streak روز متوالی تا امروز",15,lilac))
         val header=card()
         header.addView(label("${s.num("count")} جلسهٔ کامل",21,mint))
         header.addView(label("${s.num("passes")} نوبت دسترسی درسی از ابتدا",15,soft))
@@ -303,5 +403,169 @@ class MainActivity: Activity() {
             row.part(label("$v دقیقه",13));put(row)
         }
         put(label("زمان بر اساس طول جلسه در روز ثبت پایان آن محاسبه می‌شود و میزان مطالعه واقعی را اندازه نمی‌گیرد.",13,soft))
+    }
+    private fun modeName()=listOf("بدون لغو","با تأخیر","رمز همراه")[s.opt("mode")]
+    private fun digest(pin:String,salt:String):String {
+        val spec=javax.crypto.spec.PBEKeySpec(pin.toCharArray(),salt.toByteArray(),120000,256)
+        val hash=javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec)
+        spec.clearPassword()
+        return android.util.Base64.encodeToString(hash.encoded,android.util.Base64.NO_WRAP)
+    }
+    private fun mode(n:Int){
+        if(s.left()>0)return
+        if(n!=2){save("mode",n);return}
+        digits("رمز را همراهت وارد کند",0,0,true){first->
+            digits("تکرار رمز همراه",0,0,true){second->
+                if(first!=second)note("رمزها یکی نیستند")
+                else if(s.left()==0L) {
+                    val salt=java.util.UUID.randomUUID().toString()
+                    s.p.edit().putString("salt",salt).putString("hash",digest(second,salt)).apply()
+                    save("mode",2)
+                }
+            }
+        }
+    }
+    private fun exitOptions(){
+        val origin=s.num("wall")
+        when(s.opt("mode")){
+            0->put(label("خروج تا پایان زمان بسته است",14,lilac))
+            1->{
+                val delay=s.opt("delay",15)
+                val unlock=s.num("exit")
+                put(button(if(unlock==0L)"درخواست خروج با $delay دقیقه تأخیر" else "بررسی زمان خروج"){
+                    if(unlock==0L)confirm("درخواست خروج","قفل تا تأیید نهایی برقرار می‌ماند.","ثبت درخواست"){
+                        if(s.num("wall")==origin){s.p.edit().putLong("exit",s.now()+delay*60000L).apply();show(0)}
+                    } else if(s.now()<unlock)note("تا امکان خروج   "+time(unlock-s.now()))
+                    else confirm("پایان زودهنگام","این جلسه امتیاز ندارد.","پایان"){if(s.num("wall")==origin){s.cancel();show(0)}}
+                })
+                if(unlock>0)put(button("پس گرفتن درخواست",lilac){s.p.edit().remove("exit").apply();show(0)})
+            }
+            2->put(button("خروج با رمز همراه"){
+                if(s.now()<s.num("pinWait"))note("کمی صبر کن   "+time(s.num("pinWait")-s.now()))
+                else digits("رمز همراه",0,0,true){pin->
+                    if(s.num("wall")==origin && s.left()>0){
+                        if(digest(pin,s.str("salt"))==s.str("hash")){s.cancel();show(0)}
+                        else {s.p.edit().putLong("pinWait",s.now()+30000).apply();note("رمز نادرست • ۳۰ ثانیه مکث")}
+                    }
+                }
+            })
+        }
+    }
+    private fun save(k:String,value:Int){
+        if(s.left()>0 && k !in setOf("tone","black","still","quiet","target"))return
+        s.p.edit().putInt(k,value).apply();show(page)
+    }
+    private fun toggle(k:String,title:String){
+        val on=s.opt(k)==1
+        put(button(title+"    •    "+if(on)"روشن" else "خاموش",if(on)lilac else panel){save(k,if(on)0 else 1)})
+    }
+    private fun settings(){
+        put(label("استودیوی تمرکز",23))
+        put(button("مجوزها و رفع مشکل دسترس‌پذیری"){permissions()})
+        put(label("رنگ اصلی",16,soft))
+        val palette=box(true)
+        tones.forEachIndexed { i,c->
+            palette.part(button(if(s.opt("tone")==i)"✓" else "",Color.parseColor(c)){save("tone",i)}.apply {setTextColor(night)})
+        }
+        put(palette)
+        toggle("black","پس‌زمینهٔ مشکی")
+        toggle("still","کاهش حرکت")
+        toggle("quiet","خاموش کردن بازخورد لمسی")
+        put(button("هدف روزانه   •   ${s.opt("target",120)} دقیقه"){digits("هدف روزانه به دقیقه",1,1440){save("target",it.toInt())}})
+        if(active){put(label("تنظیمات قفل و برنامه‌ریزی تا پایان جلسه ثابت می‌مانند.",15,lilac));return}
+        put(label("خروج از جلسه",19))
+        val modes=box(true)
+        listOf("بدون لغو","با تأخیر","رمز همراه").forEachIndexed {i,t->modes.part(button(t,if(i==s.opt("mode"))mint else panel){mode(i)})}
+        put(modes)
+        if(s.opt("mode")==1)put(button("تأخیر خروج   •   ${s.opt("delay",15)} دقیقه"){digits("زمان انتظار به دقیقه",1,120){save("delay",it.toInt())}})
+        if(s.opt("mode")==2)put(label("برای تغییر رمز قبل از شروع دوباره «رمز همراه» را بزن. اگر رمز فراموش شود، در پایان زمان قفل باز می‌شود.",14,soft))
+        toggle("closed","بستن همهٔ نوبت‌های درسی")
+        put(label("چرخهٔ مطالعه",19))
+        val work=s.opt("work")
+        val opts=box(true)
+        opts.part(button("پیوسته",if(work==0)mint else panel){save("work",0)})
+        opts.part(button("۲۵ + ۵"){if(s.left()==0L){s.p.edit().putInt("rest",5).apply();save("work",25)}})
+        opts.part(button("دلخواه"){digits("دقایق مطالعه",1,240){a->digits("دقایق استراحت",1,60){b->
+            if(s.left()==0L){s.p.edit().putInt("rest",b.toInt()).apply();save("work",a.toInt())}
+        }}})
+        put(opts)
+        if(work>0)put(label("$work دقیقه مطالعه و ${s.opt("rest",5)} دقیقه استراحت در زمان کل جلسه. محدودیت در استراحت ادامه دارد.",14,soft))
+        put(label("تقویم هفتگی",19))
+        val days=s.set("days").toMutableSet()
+        val week=box(true)
+        listOf("ش","ی","د","س","چ","پ","ج").forEachIndexed { i,t->
+            val id=if(i==0)"7" else i.toString()
+            week.part(button(t,if(id in days)mint else panel){
+                if(s.left()==0L){
+                    if(!days.remove(id))days.add(id)
+                    s.p.edit().putStringSet("days",days.toSet()).putInt("auto",0).apply();show(4)
+                }
+            })
+        }
+        put(week)
+        val at=s.opt("at",480)
+        put(button("ساعت شروع   •   "+String.format(Locale.US,"%02d:%02d",at/60,at%60)){
+            digits("ساعت شروع",0,23){h->digits("دقیقه",0,59){m->
+                if(s.left()==0L){s.p.edit().putInt("auto",0).apply();save("at",h.toInt()*60+m.toInt())}
+            }}
+        })
+        val armed=s.opt("auto")==1
+        put(label(if(armed)"فعال   •   ${s.opt("duration")} دقیقه با ${s.set("scheduledApps").size} برنامه" else "غیرفعال   •   با ثبت، زمان و فهرست فعلی ذخیره می‌شوند.",14,soft))
+        put(button(if(armed)"خاموش کردن زمان‌بندی" else "ثبت برنامهٔ هفتگی",mint){
+            if(armed)save("auto",0)
+            else if(days.isEmpty() || selected.isEmpty() || !enabled() || length>1440-at)
+                note("روز، برنامه و دسترسی را بررسی کن. جلسه باید تا نیمه‌شب تمام شود.")
+            else confirm("فعال‌سازی هفتگی","$length دقیقه با ${selected.size} برنامه. اگر در بازه باشی ممکن است همین حالا شروع شود.","ثبت"){
+                if(s.left()==0L){
+                    s.p.edit().putStringSet("scheduledApps",selected.toSet()).putInt("duration",length)
+                        .putInt("scheduledLimit",limit).putInt("auto",1).apply()
+                    s.schedule();show(0)
+                }
+            }
+        })
+        put(label("شروع خودکار به اجرای سرویس وابسته است. پس از خواب گوشی ممکن است با اولین استفاده، فقط برای زمان باقیمانده فعال شود.",13,soft))
+    }
+    private fun library(){
+        put(button("＋   ذخیرهٔ PDF برای مطالعهٔ آفلاین",lilac){
+            runCatching {startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {type="application/pdf";addCategory(Intent.CATEGORY_OPENABLE)},72)}
+                .onFailure {note("انتخابگر فایل در دسترس نیست")}
+        })
+        filesDir.listFiles()?.filter {it.extension=="pdf"}?.sortedByDescending {it.lastModified()}?.forEach {file->
+            val row=box(true)
+            row.part(button(s.str(file.name).ifBlank{"جزوه"}){
+                startActivity(Intent(this,Reader::class.java).putExtra("doc",file.name))
+            },3f)
+            row.part(button("حذف"){confirm("حذف کپی داخلی؟","اصل فایل باقی می‌ماند.","حذف"){
+                file.delete();s.p.edit().remove(file.name).remove("pg"+file.name).apply();show(2)
+            }})
+            put(row)
+        }
+    }
+    override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
+        super.onActivityResult(requestCode,resultCode,data)
+        if(requestCode!=72 || resultCode!=RESULT_OK)return
+        val uri=data?.data ?: return
+        val file=java.io.File(filesDir,java.util.UUID.randomUUID().toString()+".pdf")
+        val resolver=contentResolver
+        note("در حال ذخیرهٔ جزوه…")
+        Thread {
+            val result=runCatching {
+                val name=resolver.query(uri,arrayOf("_display_name"),null,null,null)?.use {if(it.moveToFirst())it.getString(0) else null} ?: "جزوه"
+                requireNotNull(resolver.openInputStream(uri)).use {input->
+                    file.outputStream().use {out->
+                        val buf=ByteArray(32768)
+                        var total=0
+                        while(true){
+                            val n=input.read(buf);if(n<0)break
+                            total+=n;require(total<=64*1024*1024);out.write(buf,0,n)
+                        }
+                    }
+                }
+                android.graphics.pdf.PdfRenderer(ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY)).use {require(it.pageCount>0)}
+                s.p.edit().putString(file.name,name).apply()
+            }
+            if(result.isFailure)file.delete()
+            runOnUiThread {if(!isDestroyed && !isFinishing){if(page==2)show(2);if(result.isFailure)note("PDF بدون رمز و تا ۶۴ مگابایت انتخاب کن")}}
+        }.start()
     }
 }

@@ -31,23 +31,24 @@ class Session(val ctx: Context) {
         val remaining=num("end")-now()
         if (remaining>0) return remaining
         val k="done"+day()
-        p.edit().putBoolean("active",false).putLong(k,num(k)+num("length"))
-            .putLong("count",num("count")+1).remove("pass").remove("until").apply()
+        val earned=Plan.study(num("length"),opt("work"),opt("rest",5))
+        p.edit().putBoolean("active",false).putLong(k,num(k)+earned)
+            .putLong("total",num("total")+earned).putLong("count",num("count")+1).remove("pass").remove("until").apply()
         return 0L
     }
-    fun start(minutes:Int,goal:String,blocked:Set<String>,limit:Int) {
+    fun start(minutes:Int,goal:String,blocked:Set<String>,limit:Int,scheduled:Boolean=false) {
         if(left()>0 || blocked.isEmpty()) return
         val wall=System.currentTimeMillis()
         val length=minutes*Rules.MIN
         p.edit().putLong("wall",wall).putLong("tick",SystemClock.elapsedRealtime())
             .putInt("boot",boot).putLong("length",length).putLong("end",wall+length)
-            .putBoolean("active",true).putString("goal",goal).putInt("limit",limit)
-            .putStringSet("blocked",blocked.toSet()).putStringSet("session_blocked",blocked.toSet())
+            .remove("exit").remove("pinWait").putBoolean("active",true).putString("goal",goal).putInt("limit",limit)
+            .putStringSet("blocked",if(scheduled)set("blocked") else blocked.toSet()).putStringSet("session_blocked",blocked.toSet())
             .remove("pass").remove("until").putLong("tries",0).apply()
     }
     fun waitTime()=(Rules.next(num("older"),num("reserved"))-now()).coerceAtLeast(0L)
     fun grant(pkg:String):Boolean {
-        if(left()==0L || pkg !in set("session_blocked") || waitTime()>0) return false
+        if(opt("closed")==1 || left()==0L || pkg !in set("session_blocked") || waitTime()>0) return false
         val t=now()
         val end=minOf(num("end"),t+p.getInt("limit",5)*Rules.MIN)
         p.edit().putLong("older",num("latest")).putLong("latest",t)
@@ -56,4 +57,23 @@ class Session(val ctx: Context) {
         return true
     }
     fun passLeft()=(num("until")-now()).coerceAtLeast(0L)
+
+    fun opt(key:String,default:Int=0)=p.getInt(key,default)
+    fun schedule(){
+        if(opt("auto")==0 || left()>0 || str("ran")==day())return
+        val c=Calendar.getInstance()
+        if(c.get(Calendar.DAY_OF_WEEK).toString() !in set("days"))return
+        val minute=c.get(Calendar.HOUR_OF_DAY)*60+c.get(Calendar.MINUTE)
+        val at=opt("at",480)
+        val duration=opt("duration",50)
+        if(!Plan.due(minute,at,duration))return
+        val targets=set("scheduledApps")
+        if(targets.isEmpty())return
+        p.edit().putString("ran",day()).apply()
+        start(duration-(minute-at),"مطالعهٔ برنامه‌ریزی‌شده",targets,opt("scheduledLimit",5),true)
+    }
+    fun cancel(){
+        p.edit().putBoolean("active",false).remove("pass").remove("until").remove("exit")
+            .putLong("cancelled",num("cancelled")+1).apply()
+    }
 }

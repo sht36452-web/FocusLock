@@ -11,11 +11,21 @@ class FocusAccessibilityService : AccessibilityService() {
     private var foreground=""
     private val check=Runnable { enforce() }
     private var last=-2000L
+    private val pulse=object:Runnable {
+        override fun run(){
+            val was=s.left()>0
+            s.schedule()
+            if(!was && s.left()>0) enforce()
+            handler.postDelayed(this,30000L)
+        }
+    }
+    override fun onServiceConnected(){super.onServiceConnected();handler.removeCallbacks(pulse);handler.post(pulse)}
     override fun onAccessibilityEvent(event:AccessibilityEvent?) {
         if(event?.eventType!=AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg=event.packageName?.toString() ?: return
         if(pkg=="com.android.systemui" || pkg=="android") return
         foreground=pkg
+        s.schedule()
         enforce()
     }
     private fun enforce() {
@@ -31,7 +41,7 @@ class FocusAccessibilityService : AccessibilityService() {
             return
         }
         last=tick
-        s.p.edit().putLong("tries",s.num("tries")+1).apply()
+        s.p.edit().putLong("attempts",s.num("attempts")+1).putLong("tries",s.num("tries")+1).apply()
         performGlobalAction(GLOBAL_ACTION_HOME)
         Toast.makeText(this,"زمان تمرکز است • برای جزوه از FocusLock دسترسی بگیر",Toast.LENGTH_SHORT).show()
     }
