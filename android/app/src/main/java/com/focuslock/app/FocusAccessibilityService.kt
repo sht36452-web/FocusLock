@@ -33,7 +33,7 @@ class FocusAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event:AccessibilityEvent?) {
         if(event?.eventType!=AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg=event.packageName?.toString() ?: return
-        if(pkg=="com.android.systemui" || pkg=="android") return
+        if(pkg=="com.android.systemui" || pkg=="android"){foreground="";return}
         foreground=pkg
         s.schedule()
         enforce()
@@ -42,6 +42,7 @@ class FocusAccessibilityService : AccessibilityService() {
         handler.removeCallbacks(check)
         if(foreground==packageName || foreground.isBlank()) return
         val now=System.currentTimeMillis()
+        if(foreground==getSystemService(android.telecom.TelecomManager::class.java)?.defaultDialerPackage)return
         val rules=Exams.blocked(exams.all(),now,foreground)
         val study=rules.singleOrNull()?.let{exams.remaining(it,foreground)}?:0L
         if(study>0)handler.postDelayed(check,minOf(1000L,study))

@@ -202,7 +202,7 @@ class MainActivity: Activity() {
         header.setPadding(dp(12),0,dp(12),0)
         header.addView(ImageView(this).apply { setImageResource(R.drawable.mark) },dp(58),dp(58))
         header.part(label("FocusLock",21).apply {gravity=Gravity.RIGHT})
-        header.addView(label(if(active)"●  در حال تمرکز" else "نسخه ۴٫۲",13,mint))
+        header.addView(label(if(active)"●  در حال تمرکز" else "نسخه ۴٫۳",13,mint))
         root.addView(header)
         body=box().apply {setPadding(dp(16),0,dp(16),dp(18))}
         val scroll=ScrollView(this);viewport=scroll
@@ -326,18 +326,44 @@ class MainActivity: Activity() {
             }
         }
     }
+    private fun diagnostics(){
+        modal("بررسی پیش از شروع"){v,_->
+            val power=getSystemService(PowerManager::class.java)!!
+            val ready=power.isIgnoringBatteryOptimizations(packageName)
+            v.addView(label(if(enabled())"✓ سرویس متصل" else "× سرویس قطع است"))
+            v.addView(label(if(exams.ready())"✓ اعلان مجاز" else "× اعلان غیرفعال"))
+            v.addView(label(if(ready)"معاف از بهینه‌سازی باتری" else "احتمال تأخیر در پس‌زمینه"))
+            v.addView(label("روی شیائومی، در اطلاعات برنامه تنظیمات باتری و شروع خودکار را بررسی کن. پس از راه‌اندازی دوباره، وضعیت سرویس را در این صفحه ببین.",14,soft))
+            v.addView(button("اطلاعات برنامه و مجوزها",night){
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+packageName)))
+            })
+            v.addView(button("بازسازی یادآورها",mint){exams.sync(false);note("زمان‌های آینده بازسازی شدند")})
+            v.addView(button("تمرین واقعی یک دقیقه‌ای",night){
+                if(!enabled() || selected.isEmpty() || s.left()>0 || exams.all().any{it.live(System.currentTimeMillis())})note("سرویس و انتخاب‌ها را بررسی کن و منتظر پایان جلسه بمان")
+                else confirm("تمرین محدودیت","این برنامه‌ها برای یک دقیقه محدود می‌شوند.\n"+selected.joinToString("، "){apps[it]?:it},"شروع"){
+                    val now=System.currentTimeMillis()
+                    exams.save(exams.all()+Exam("test"+now,"تمرین",now,1,0,0,selected.toSet()))
+                    show(0)
+                }
+            })
+            v.addView(button("بازگشت"){examHub()})
+        }
+    }
     private fun examHub(){
         modal("محافظ امتحان"){v,d->
             val now=System.currentTimeMillis()
             v.addView(label(if(enabled())"● سرویس متصل است" else "سرویس قطع است • محدودیت اجرا نمی‌شود",15,mint))
             if(!enabled())v.addView(button("فعال کردن دسترس‌پذیری",night){permissions()})
             v.addView(button(if(exams.ready())"ارسال اعلان آزمایشی" else "اعلان خاموش است • فعال‌سازی",night){
-                if(Build.VERSION.SDK_INT>=33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0)
+                if(Build.VERSION.SDK_INT>=33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0 && !exams.prefs.getBoolean("asked",false)){
+                    exams.prefs.edit().putBoolean("asked",true).apply()
                     requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"),41)
+                }
                 else if(!exams.ready()) startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,packageName))
                 else note(if(exams.alert("آزمایش یادآور امتحان"))"دریافت اعلان را بررسی کن" else "ارسال ناموفق")
             })
             v.addView(label("برنامه‌های انتخاب‌شده در «قفل‌ها» هنگام ثبت ذخیره می‌شوند. هشدارها ممکن است در حالت صرفه‌جویی باتری دیر برسند.",13,soft))
+            v.addView(button("آزمون یک دقیقه‌ای و بررسی باتری",night){diagnostics()})
             v.addView(button("＋  ثبت امتحان",mint){editExam()})
             v.addView(button("برنامه جبرانی • از همین لحظه",lilac){plan()})
             v.addView(button("انتخاب برنامه‌ها • "+selected.size,night){show(1)})
@@ -371,9 +397,10 @@ class MainActivity: Activity() {
         var duration=old?.duration?:90
         var hours=old?.before?:12
         var trip=old?.trip?:45
-        val chosen=old?.apps?:selected.toSet()
+        var chosen=old?.apps?:selected.toSet()
         fun form(){
             modal("زمان امتحان • شمسی"){v,d->
+                if(old!=null)v.addView(button("جایگزینی فهرست قبلی با انتخاب فعلی قفل‌ها",night){chosen=selected.toSet();note("در بازبینی بررسی کن")})
                 v.addView(field("نام درس",name){name=it.take(60)})
                 val read=label(date(whenAt.timeInMillis),21,mint)
                 v.addView(read)
