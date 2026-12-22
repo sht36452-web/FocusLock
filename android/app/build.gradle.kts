@@ -24,11 +24,11 @@ android {
         buildTypes.getByName("release").signingConfig = persistent
     }
     defaultConfig {
-        applicationId = "com.focuslock.app"
+        applicationId = "com.focuslock.app.preview7"
         minSdk = 26
         targetSdk = 35
-        versionCode = 14
-        versionName = "6.5"
+        versionCode = 15
+        versionName = "7.0"
     }
 }
 

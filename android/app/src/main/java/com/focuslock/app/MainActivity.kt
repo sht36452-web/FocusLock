@@ -156,7 +156,7 @@ class MainActivity: Activity() {
     override fun onCreate(state:Bundle?) {
         super.onCreate(state);exams.sync(true)
         val pm=packageManager
-        val safe=mutableSetOf<String?>(packageName,"com.android.settings","com.android.systemui",
+        val safe=mutableSetOf<String?>(packageName,"com.android.settings","com.android.systemui","com.focuslock.app",
             getSystemService(TelecomManager::class.java)?.defaultDialerPackage,
             Intent(Settings.ACTION_SETTINGS).resolveActivity(pm)?.packageName,
             Intent(Intent.ACTION_DIAL).resolveActivity(pm)?.packageName)
@@ -208,7 +208,7 @@ class MainActivity: Activity() {
         header.setPadding(dp(12),0,dp(12),0)
         header.addView(ImageView(this).apply { setImageResource(R.drawable.mark) },dp(58),dp(58))
         header.part(label("FocusLock",21).apply {gravity=Gravity.RIGHT})
-        header.addView(label(if(active)"●  در حال تمرکز" else "نسخه ۶٫۵",13,mint))
+        header.addView(label(if(active)"●  در حال تمرکز" else "نسخه ۷ آزمایشی",13,mint))
         root.addView(header)
         body=box().apply {setPadding(dp(16),0,dp(16),dp(18))}
         val scroll=ScrollView(this);viewport=scroll
@@ -330,6 +330,70 @@ class MainActivity: Activity() {
                     }
                 })
             }
+        }
+    }
+    private fun exchange(){
+        modal("مطالعه مشترک و تقویم"){v,_->
+            val now=System.currentTimeMillis()
+            val next=exams.all().filter{it.at>now}
+            v.addView(label("تقویم قابل انتقال • "+next.size+" آزمون آینده",17,mint))
+            v.addView(label("خروجی شامل زمان‌ها با عنوان عمومی «امتحان» است. در تقویم کامپیوتر یا گوشی دیگر وارد کن. تغییر بعدی خودکار منتقل نمی‌شود.",14,soft))
+            if(next.isNotEmpty())v.addView(button("ذخیره فایل تقویم ICS",mint){
+                runCatching{startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply{
+                    addCategory(Intent.CATEGORY_OPENABLE);type="text/calendar";putExtra(Intent.EXTRA_TITLE,"FocusLock.ics")
+                },74)}.onFailure{note("انتخابگر فایل در دسترس نیست")}
+            })
+            v.addView(label("دعوت به مطالعه • بدون حساب",17,mint))
+            v.addView(label("شروع پیشنهادی جلسه ۲۵ دقیقه‌ای را کپی کن و خودت برای دوستانت بفرست. دعوت قفل را خودکار فعال نمی‌کند.",14,soft))
+            val start=((now/60000L)+6)*60000L
+            v.addView(button("کپی دعوت • "+date(start),night){
+                val zone=java.util.TimeZone.getDefault().id
+                getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("FocusLock","مطالعه گروهی ۲۵ دقیقه‌ای • "+date(start)+" ("+zone+") • FL25-"+start))
+                note("کپی شد")
+            })
+            var invite=""
+            v.addView(field("متن دعوت دریافتی را اینجا بچسبان",""){invite=it})
+            v.addView(button("بررسی زمان دعوت",night){
+                val at=invite.substringAfterLast("FL25-","").takeWhile{it.isDigit()}.toLongOrNull()?:0L
+                val timeNow=System.currentTimeMillis()
+                when{
+                    at !in (timeNow-1500000L)..(timeNow+86400000L)->note("زمان دعوت معتبر نیست")
+                    exams.all().any{at<it.end && at+1500000L>it.from}->note("تداخل با بازه امتحان")
+                    s.left()>0->note("جلسه فعال داری")
+                    else->{
+                        modal("شروع مشترک • "+date(at)){col,_->
+                            val timer=label("",19,mint)
+                            col.addView(timer)
+                            val launch=button("آماده‌سازی تایمر تا پایان مشترک",night){
+                                val left=at+1500000L-System.currentTimeMillis()
+                                if(left in 1..1500000L){
+                                    length=((left+59999L)/60000L).toInt()
+                                    goal="مطالعه گروهی";show(0)
+                                }else note("خارج از زمان جلسه")
+                            }
+                            col.addView(launch)
+                            timer.post(object:Runnable{
+                                override fun run(){
+                                    if(!timer.isAttachedToWindow)return
+                                    val t=System.currentTimeMillis()
+                                    timer.text=when{
+                                        t<at->"تا شروع "+time(at-t)
+                                        t<at+1500000L->"تا پایان "+time(at+1500000L-t)
+                                        else->"جلسه پایان یافت"
+                                    }
+                                    launch.isEnabled=t in at until at+1500000L
+                                    if(t<at+1500000L)timer.postDelayed(this,500)
+                                }
+                            })
+                        }
+                    }
+                }
+            })
+            v.addView(button("کپی آمار بدون نام برنامه‌ها",night){
+                val minutes=s.num("done"+s.day())/60000
+                getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("FocusLock","تمرکز ثبت‌شده امروز • "+minutes+" دقیقه"))
+                note("کپی شد")
+            })
         }
     }
     private fun coach(){
@@ -975,6 +1039,7 @@ class MainActivity: Activity() {
     }
     private fun settings(){
         put(label("استودیوی تمرکز",23))
+        put(button("دعوت گروهی و انتقال تقویم",lilac){exchange()})
         put(button("استراحت پنج دقیقه‌ای • تنفس و صدا",mint){calm()})
         put(label(if(enabled())"●   سرویس متصل است" else "○   سرویس متصل نیست",15,if(enabled())mint else lilac))
         put(button("مجوزها و رفع مشکل دسترس‌پذیری"){permissions()})
@@ -1064,6 +1129,15 @@ class MainActivity: Activity() {
     }
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
         super.onActivityResult(requestCode,resultCode,data)
+        if(requestCode==74 && resultCode==RESULT_OK){
+            val dest=data?.data?:return
+            val body=CalendarExport.write(exams.all(),System.currentTimeMillis())
+            Thread{
+                val ok=runCatching{requireNotNull(contentResolver.openOutputStream(dest)).bufferedWriter().use{it.write(body)}}.isSuccess
+                runOnUiThread{if(!isDestroyed)note(if(ok)"تقویم ذخیره شد" else "ذخیره نشد")}
+            }.start()
+            return
+        }
         if(requestCode==73 && resultCode==RESULT_OK){
             val dest=data?.data?:return
             val rows=(29 downTo 0).joinToString("\n"){s.day(-it)+","+s.num("done"+s.day(-it))/60000}

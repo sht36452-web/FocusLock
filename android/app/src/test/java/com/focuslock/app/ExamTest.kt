@@ -41,6 +41,13 @@ class ExamTest {
         assertEquals(25,Coach.suggest(50,emptyMap(),emptyMap()))
         assertEquals(15,Coach.suggest(50,mapOf(15 to 8),mapOf(15 to 8)))
     }
+    @Test fun privateCalendar(){
+        val text=CalendarExport.write(listOf(a),0)
+        assertFalse(text.contains("Math"))
+        assertFalse(text.contains("social"))
+        assertTrue(text.contains("DTSTART:19700112T134640Z"))
+        assertFalse(CalendarExport.write(listOf(a),a.end).contains("VEVENT"))
+    }
     @Test fun alarms(){
         assertEquals(2,a.reminders().getValue(a.at-1800000L).size)
         assertEquals(a.at,Exams.next(listOf(a),a.at-1))

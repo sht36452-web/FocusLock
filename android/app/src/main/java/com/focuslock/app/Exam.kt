@@ -65,3 +65,16 @@ object Coach{
         }?:available
     }
 }
+object CalendarExport{
+    fun write(data:List<Exam>,now:Long):String{
+        val fmt=java.text.SimpleDateFormat("yyyyMMdd'T'HHmmss'Z'",java.util.Locale.US)
+        fmt.timeZone=java.util.TimeZone.getTimeZone("UTC")
+        fun stamp(ms:Long)=fmt.format(java.util.Date(ms))
+        val lines=mutableListOf("BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//FocusLock//Exam Calendar//FA")
+        data.filter{it.at>now}.forEach{
+            lines.addAll(listOf("BEGIN:VEVENT","UID:"+it.id+"@focuslock.local","DTSTAMP:"+stamp(now),
+                "DTSTART:"+stamp(it.at),"DTEND:"+stamp(it.end),"SUMMARY:امتحان","END:VEVENT"))
+        }
+        return (lines+"END:VCALENDAR").joinToString("\r\n",postfix="\r\n")
+    }
+}
