@@ -298,7 +298,7 @@ class MainActivity: Activity() {
         setContentView(root)
         root.requestApplyInsets()
         if(position>0)scroll.post {scroll.scrollTo(0,position)}
-        if(!motion)return
+        if(!motion || getSystemService(PowerManager::class.java)?.isPowerSaveMode==true)return
         for(i in 0 until minOf(body.childCount,7)){
             val item=body.getChildAt(i)
             item.alpha=.1f;item.translationX=direction*dp(22).toFloat()
@@ -624,6 +624,191 @@ class MainActivity: Activity() {
             }
         }
     }
+    private fun triangle(){
+        modal("آزمایشگاه مثلثات"){v,_->
+            val result=label("",16,mint).apply{gravity=Gravity.CENTER;textDirection=View.TEXT_DIRECTION_LTR}
+            val help=label("",14,soft).apply{gravity=Gravity.CENTER}
+            var deg=45
+            fun clean(n:Double)=String.format(Locale.US,"%.3f",if(kotlin.math.abs(n)<.00001)0.0 else n)
+            val circle=object:View(this@MainActivity){
+                val p=Paint(Paint.ANTI_ALIAS_FLAG)
+                fun setAngle(n:Int){
+                    deg=((n%360)+360)%360
+                    val angle=Math.toRadians(deg.toDouble())
+                    val co=Math.cos(angle);val si=Math.sin(angle)
+                    result.text=deg.toString()+"°    sin = "+clean(si)+"    cos = "+clean(co)+"\ntan = "+(if(deg%180==90)"تعریف‌نشده" else clean(si/co))
+                    help.text=(if(deg%90==0)"روی محور" else "ناحیه "+(1+deg/90))+"  •  افقی کسینوس، عمودی سینوس"
+                    contentDescription=result.text
+                    invalidate()
+                }
+                override fun onTouchEvent(event:MotionEvent):Boolean{
+                    if(event.action==MotionEvent.ACTION_DOWN || event.action==MotionEvent.ACTION_MOVE){
+                        parent.requestDisallowInterceptTouchEvent(true)
+                        setAngle(Math.round(Math.toDegrees(Math.atan2(height*.5-event.y,event.x-width*.5))).toInt())
+                    }else{
+                        parent.requestDisallowInterceptTouchEvent(false)
+                        if(event.action==MotionEvent.ACTION_UP)performClick()
+                    }
+                    return true
+                }
+                override fun performClick():Boolean{super.performClick();return true}
+                override fun onDraw(canvas:Canvas){
+                    val r=minOf(width,height)*.409f
+                    val x=width*.5f;val y=height*.5f
+                    val t=Math.toRadians(deg.toDouble())
+                    val a=x+r*Math.cos(t).toFloat();val b=y-r*Math.sin(t).toFloat()
+                    p.color=soft;p.style=Paint.Style.STROKE;p.strokeWidth=dp(1).toFloat()
+                    canvas.drawCircle(x,y,r,p);canvas.drawLine(x-r,y,x+r,y,p);canvas.drawLine(x,y-r,x,y+r,p)
+                    p.color=Color.WHITE;p.strokeWidth=dp(2).toFloat();canvas.drawLine(x,y,a,b,p)
+                    canvas.drawArc(x-r*.22f,y-r*.22f,x+r*.22f,y+r*.22f,0f,-deg.toFloat(),false,p)
+                    p.strokeWidth=dp(4).toFloat();p.color=mint;canvas.drawLine(x,y,a,y,p)
+                    p.color=lilac;canvas.drawLine(a,y,a,b,p)
+                    p.style=Paint.Style.FILL;p.color=Color.WHITE;canvas.drawCircle(a,b,dp(6).toFloat(),p)
+                }
+            }
+            v.addView(label("نقطه را روی دایره بکش یا یکی از زاویه‌ها را انتخاب کن.",14,soft))
+            v.addView(circle,-1,dp(238));v.addView(result);v.addView(help)
+            circle.setAngle(deg)
+            val angles=box(true)
+            listOf(0,30,45,60,90).forEach{n->angles.part(button(n.toString()+"°",night){circle.setAngle(n)})}
+            v.addView(angles)
+            val step=box(true)
+            step.part(button("ربع بعدی",night){circle.setAngle(deg+90)})
+            step.part(button("زاویه دلخواه",night){digits("زاویه به درجه",0,360){angle->
+                Signals.prefs(this).edit().putInt("angle",angle.toInt()).apply();triangle()
+            }})
+            v.addView(step)
+            circle.setAngle(Signals.prefs(this).getInt("angle",45))
+            v.addView(button("کارت این زاویه را بساز",mint){
+                val p=exams.prefs
+                val id=java.util.UUID.randomUUID().toString()
+                p.edit().putStringSet("cards",p.getStringSet("cards",emptySet()).orEmpty()+id)
+                    .putString("q"+id,"سینوس، کسینوس و تانژانت زاویه "+deg+" درجه؟").putString("a"+id,result.text.toString()).apply()
+                cards()
+            })
+        }
+    }
+    private fun courseBook(){
+        val p=exams.prefs
+        val ids=p.getStringSet("units",emptySet()).orEmpty().toSet()
+        fun total(id:String)=p.getInt("pages"+id,1)
+        fun read(id:String)=p.getInt("read"+id,0)
+        fun pct(id:String)=100*read(id)/total(id)
+        modal("درس‌ها و پیشرفت فصل‌ها"){v,_->
+            v.addView(field("پایه تحصیلی",p.getString("grade","").orEmpty()){p.edit().putString("grade",it).apply()})
+            v.addView(field("رشته",p.getString("major","").orEmpty()){p.edit().putString("major",it).apply()})
+            v.addView(button("＋ افزودن فصل",mint){
+                modal("فصل جدید"){col,_->
+                    var course="";var chapter=""
+                    col.addView(field("نام درس",""){course=it.trim()})
+                    col.addView(field("فصل یا مبحث",""){chapter=it.trim()})
+                    col.addView(button("تعداد صفحه و ثبت",lilac){
+                        if(course.isBlank()||chapter.isBlank())note("هر دو قسمت را بنویس")
+                        else digits("تعداد صفحات",1,9999){
+                            val id=java.util.UUID.randomUUID().toString()
+                            p.edit().putStringSet("units",ids+id).putInt("pages"+id,it.toInt())
+                                .putString("course"+id,course).putString("chapter"+id,chapter).apply()
+                            courseBook()
+                        }
+                    })
+                }
+            })
+            val completed=ids.count{pct(it)==100}
+            v.addView(label("تکمیل "+completed+" فصل از "+ids.size+" • مانده "+ids.sumOf{total(it)-read(it)}+" صفحه",15,mint))
+            ids.groupBy{p.getString("course"+it,"").orEmpty()}.toSortedMap().forEach{(course,units)->
+                val progress=units.sumOf{read(it)}*100/units.sumOf{total(it)}
+                v.addView(label(course+"  •  "+progress+"٪ خوانده شده",18,lilac))
+                units.sortedBy{pct(it)}.forEach{id->
+                    val c=card()
+                    val level=p.getInt("master"+id,0)
+                    c.addView(label(p.getString("chapter"+id,"").orEmpty()+"  •  "+pct(id)+"٪",16))
+                    val bar=ProgressBar(this, null,android.R.attr.progressBarStyleHorizontal).apply{
+                        max=100;progressTintList=ColorStateList.valueOf(mint)
+                        setProgress(pct(id),motion)
+                    }
+                    c.addView(bar)
+                    c.addView(button("خوانده‌شده  "+read(id)+" از "+total(id)+" صفحه",night){
+                        digits("تا کدام صفحه خواندی؟",0,total(id)){n->
+                            p.edit().putInt("read"+id,n.toInt()).apply();courseBook()
+                        }
+                    })
+                    c.addView(button("تسلط خودم  "+level+" از ۵",night){digits("میزان تسلط",0,5){p.edit().putInt("master"+id,it.toInt()).apply();courseBook()}})
+                    c.addView(field("نکته یا فرمول مهم",p.getString("tip"+id,"").orEmpty()){p.edit().putString("tip"+id,it).apply()})
+                    if(read(id)>0 && level<3)c.addView(label("پیشنهاد مرور • تسلط کمتر از سه",13,lilac))
+                    c.addView(button("حذف فصل"){confirm("حذف این فصل؟","نکته و پیشرفت فصل پاک می‌شوند.","حذف"){
+                        val ed=p.edit().putStringSet("units",ids-id)
+                        listOf("pages","course","chapter","tip","read","master").forEach{ed.remove(it+id)}
+                        ed.apply();courseBook()
+                    }})
+                    v.addView(c)
+                }
+            }
+        }
+    }
+    private fun quiz(ids:List<String>,seconds:Int,reverse:Boolean=false){
+        if(ids.isEmpty()){note("اول یک کارت بساز");return}
+        val p=exams.prefs
+        val deck=ids.shuffled()
+        val limit=seconds*1000L
+        val start=SystemClock.elapsedRealtime()
+        var i=0;var correct=0;var certain=0;var wrongSure=0
+        modal("آزمون خودسنجی"){v,d->
+            val info=label("",16,mint);v.addView(info)
+            val slot=box();v.addView(slot)
+            var done=false
+            fun end(){
+                if(done)return
+                done=true
+                val elapsed=(SystemClock.elapsedRealtime()-start).coerceIn(0L,limit)
+                slot.removeAllViews()
+                info.text="صحیح "+correct+"  •  غلط "+(i-correct)+"  •  سفید "+(deck.size-i)
+                val result="امتیاز "+(100*correct/deck.size)+"٪  •  "+(if(i>0)"میانگین "+elapsed/1000/i+" ثانیه" else "بدون پاسخ")
+                slot.addView(label(result,16,lilac))
+                slot.addView(label("از "+certain+" پاسخ مطمئن، "+wrongSure+" پاسخ اشتباه بود."))
+                val summary=date(System.currentTimeMillis())+"  •  "+result
+                p.edit().putInt("answered",p.getInt("answered",0)+i)
+                    .putInt("quizRight",p.getInt("quizRight",0)+correct)
+                    .putString("scores",(listOf(summary)+p.getString("scores","").orEmpty().lines()).take(10).joinToString("\n")).apply()
+                slot.addView(button("برگشت به دفتر",mint){cards()})
+            }
+            fun draw(){
+                if(i==deck.size || SystemClock.elapsedRealtime()-start>=limit){end();return}
+                val id=deck[i]
+                val flip=reverse && kotlin.random.Random.nextBoolean()
+                slot.removeAllViews()
+                slot.addView(label("سؤال "+(i+1)+" از "+deck.size,14,lilac))
+                slot.addView(label(p.getString((if(flip)"a" else "q")+id,"").orEmpty(),18))
+                val buttons=box(true)
+                fun reveal(sure:Boolean){
+                    buttons.removeAllViews()
+                    slot.addView(label(p.getString((if(flip)"q" else "a")+id,"").orEmpty(),16,mint))
+                    fun answer(ok:Boolean){
+                        if(done || SystemClock.elapsedRealtime()-start>=limit){end();return}
+                        if(sure){certain++;if(!ok)wrongSure++}
+                        if(ok)correct++ else p.edit().putInt("errors"+id,p.getInt("errors"+id,0)+1)
+                            .putLong("mistake"+id,System.currentTimeMillis()).putLong("due"+id,0).apply()
+                        i++;draw()
+                    }
+                    slot.addView(button("درست بود",mint){answer(true)})
+                    slot.addView(button("اشتباه بود • ثبت برای مرور",night){answer(false)})
+                }
+                buttons.part(button("مطمئنم",night){reveal(true)})
+                buttons.part(button("شک دارم",night){reveal(false)})
+                slot.addView(buttons)
+                if(motion){slot.alpha=.15f;slot.translationY=dp(12).toFloat();slot.animate().alpha(1f).translationY(0f).setDuration(220).start()}
+            }
+            draw()
+            info.post(object:Runnable{
+                override fun run(){
+                    if(done || !info.isAttachedToWindow)return
+                    val remaining=limit-(SystemClock.elapsedRealtime()-start)
+                    if(remaining<=0){end();return}
+                    info.text="زمان باقی‌مانده  "+time(remaining)
+                    info.postDelayed(this,250L)
+                }
+            })
+        }
+    }
     private fun cards(){
         modal("مرور فاصله‌دار"){v,_->
             val prefs=exams.prefs
@@ -646,6 +831,24 @@ class MainActivity: Activity() {
                     })
                 }
             })
+            if(keys.isNotEmpty()){
+                v.addView(button("آزمون زمان‌دار",mint){digits("دقیقه برای کل آزمون",1,180){quiz(keys.toList(),it.toInt()*60)}})
+                v.addView(button("مرور سه کارت • ۹۰ ثانیه",night){quiz(keys.shuffled().take(3),90)})
+                v.addView(button("پرسش دوطرفه • ۵ دقیقه",night){quiz(keys.toList(),300,true)})
+                val errors=keys.filter{prefs.getInt("errors"+it,0)>0}.sortedByDescending{prefs.getInt("errors"+it,0)}
+                if(errors.isNotEmpty())v.addView(button("تمرین اشتباهات پرتکرار",night){quiz(errors.take(5),300)})
+                val yesterday=java.util.Calendar.getInstance().apply{set(11,0);set(12,0);set(13,0);set(14,0)}
+                val today=yesterday.timeInMillis
+                yesterday.add(5,-1)
+                val previous=errors.filter{prefs.getLong("mistake"+it,0) in yesterday.timeInMillis until today}
+                if(previous.isNotEmpty())v.addView(button("فقط اشتباهات دیروز",night){quiz(previous,300)})
+            }
+            val answered=prefs.getInt("answered",0)
+            if(answered>0){
+                val right=prefs.getInt("quizRight",0)
+                v.addView(label("کل پاسخ‌ها "+answered+"  •  درست "+right+"  •  غلط "+(answered-right),14,mint))
+                v.addView(label(prefs.getString("scores","").orEmpty(),13,soft))
+            }
             keys.sortedBy{prefs.getLong("due"+it,0)}.forEach{id->
                 val c=card()
                 val next=prefs.getLong("due"+id,0)
@@ -852,6 +1055,7 @@ class MainActivity: Activity() {
                     }
                 }
             })
+            v.addView(button("درس‌ها و پیشرفت فصل‌ها",night){courseBook()})
             v.addView(button("مربی آفلاین",night){coach()})
             v.addView(button("مرور اشتباهات",night){cards()})
             v.addView(button("برنامه جبرانی • از همین لحظه",lilac){plan()})
@@ -1055,6 +1259,8 @@ class MainActivity: Activity() {
     private fun catalog(study:Boolean) {
         put(label(if(study)"منابع درسی" else "برنامه‌های مزاحم",22))
         if(study) {
+            put(button("دایره مثلثاتی تعاملی",lilac){triangle()})
+            put(button("درس‌ها و پیشرفت فصل‌ها",mint){courseBook()})
             put(button("صفحات درسی ذخیره‌شده",lilac){links()})
             put(button("فلش‌کارت و دفتر اشتباهات",mint){cards()})
             put(button("یادداشت‌های برای بعد",lilac){later()})
@@ -1132,6 +1338,7 @@ class MainActivity: Activity() {
             all.part(button("انتخاب همه"){selected.addAll(apps.keys);s.p.edit().putStringSet("blocked",selected.toSet()).apply();draw()})
             all.part(button("پاک کردن انتخاب"){selected.clear();s.p.edit().putStringSet("blocked",emptySet<String>()).apply();draw()})
             put(all)
+            put(button("معکوس کردن انتخاب‌ها"){val remaining=apps.keys-selected;selected.clear();selected.addAll(remaining);s.p.edit().putStringSet("blocked",selected.toSet()).apply();draw()})
             val group=box(true)
             group.part(button("مرورگرها +"){
                 val found=packageManager.queryIntentActivities(Intent(Intent.ACTION_VIEW,Uri.parse("https://example.org/")).addCategory(Intent.CATEGORY_BROWSABLE),android.content.pm.PackageManager.MATCH_ALL)
@@ -1170,6 +1377,10 @@ class MainActivity: Activity() {
         val good=data.getInt("correct",0)
         val bad=data.getInt("wrong",0)
         val info=card()
+        val finished=s.num("count")
+        val early=s.num("cancelled")
+        if(finished+early>0)info.addView(label("تکمیل "+(100*finished/(finished+early))+"٪ • پایان زودهنگام "+early+" جلسه",14,mint))
+        if(finished>0)info.addView(label("میانگین زمان خالص هر جلسه کامل "+(s.num("total")/60000/finished)+" دقیقه",14))
         info.addView(label("مرور و امتحانات",17,mint))
         info.addView(label(if(good+bad==0)"هنوز کارتی ارزیابی نشده" else "درست "+good+" • نیاز به مرور "+bad+" • "+(100L*good/(good+bad))+"٪"))
         val allExams=exams.all()
@@ -1189,6 +1400,29 @@ class MainActivity: Activity() {
         val sum=s.num("total")/60000
         val today=s.num("done"+s.day())/60000
         val target=s.opt("target",120)
+        val heat=card().also{put(it)}
+        heat.addView(label("۸ هفته اخیر • هر خانه یک روز",16,mint))
+        val days=(55 downTo 0).map{s.day(-it)}
+        val values56=days.map{s.num("done"+it)/60000}
+        val tip=label("امروز سمت چپ ردیف آخر • یک خانه را بزن",13,soft)
+        repeat(8){weekIndex->
+            val strip=box(true)
+            repeat(7){dayIndex->
+                val idx=weekIndex*7+dayIndex
+                val n=values56[idx]
+                val strength=(n.toFloat()/target.coerceAtLeast(1)).coerceIn(0f,1f)
+                strip.part(View(this).apply{
+                    minimumHeight=dp(22)
+                    background=shape(if(n==0L)night else Color.argb((80+175*strength).toInt(),Color.red(mint),Color.green(mint),Color.blue(mint)),6)
+                    contentDescription=days[idx]+" • "+n+" دقیقه"
+                    setOnClickListener{tip.text=contentDescription}
+                    if(motion){alpha=0f;animate().alpha(1f).setStartDelay(idx*9L).setDuration(220).start()}
+                })
+            }
+            heat.addView(strip)
+        }
+        heat.addView(tip)
+        heat.addView(label("بهترین روز  "+values56.maxOrNull()+" دقیقه • روزهای مطالعه "+values56.count{it>0},14))
         val goalCard=card().also { put(it) }
         goalCard.addView(label("امروز   •   $today از $target دقیقه",18,mint))
         val strip=box(true)

@@ -13,6 +13,23 @@ import android.app.Dialog
 @Config(sdk=[35])
 @LooperMode(LooperMode.Mode.PAUSED)
 class CardScreenTest {
+    @Test fun motionNotificationAndRoutes(){
+        val controller=Robolectric.buildActivity(MainActivity::class.java).setup()
+        val a=controller.get()
+        Signals.setup(a)
+        val b=android.app.Notification.Builder(a,"fx_study").setSmallIcon(R.drawable.mark)
+        MotionNotice.decorate(a,"study","شروع","پیام",b)
+        val n=b.build()
+        assertEquals(2,n.actions.size)
+        val layout=android.widget.RemoteViews(a.packageName,R.layout.notice_motion)
+        val view=layout.apply(a,android.widget.FrameLayout(a))
+        assertNotNull(view.findViewById<android.widget.TextView>(R.id.signal_first))
+        MotionNotice.play(a,"goal","هدف","آزمایش",true)
+        val art=Aurora(a,"هدف","آزمایش",android.graphics.Color.GREEN,false,2)
+        art.layout(0,0,500,140)
+        art.draw(android.graphics.Canvas(android.graphics.Bitmap.createBitmap(500,140,android.graphics.Bitmap.Config.ARGB_8888)))
+        controller.pause().stop().destroy()
+    }
     @Test fun liveNotificationsAndCooldown(){
         val c=org.robolectric.RuntimeEnvironment.getApplication()
         Signals.setup(c)
@@ -85,7 +102,7 @@ class CardScreenTest {
         val sheet=a.javaClass.getDeclaredField("sheet").apply{isAccessible=true}
         repeat(2){
             show.invoke(a,0)
-            for(name in listOf("examHub","cards","effects")){
+            for(name in listOf("examHub","cards","effects","later","courseBook","triangle")){
                 a.javaClass.getDeclaredMethod(name).apply{isAccessible=true}.invoke(a)
                 val d=sheet.get(a) as Dialog
                 assertTrue(d.isShowing)
