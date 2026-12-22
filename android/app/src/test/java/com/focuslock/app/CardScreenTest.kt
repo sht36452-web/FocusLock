@@ -13,6 +13,39 @@ import android.app.Dialog
 @Config(sdk=[35])
 @LooperMode(LooperMode.Mode.PAUSED)
 class CardScreenTest {
+    @Test fun socialRules(){
+        val ig=Social.IG;val yt=Social.YT
+        assertNull(Social.section(ig,ig+":id/clips_tab",false))
+        assertEquals("reels",Social.section(ig,ig+":id/clips_tab",true))
+        assertEquals("explore",Social.section(ig,ig+":id/explore_tab",true))
+        assertEquals("stories",Social.section(ig,ig+":id/reel_viewer_container",false))
+        assertEquals("shorts",Social.section(yt,yt+":id/reel_watch_player",false))
+        assertNull(Social.section(yt,ig+":id/clips_tab",true))
+        assertNull(Social.section(ig,ig+":id/direct_thread",true))
+        assertFalse(Social.reached(599,10));assertTrue(Social.reached(600,10))
+        assertFalse(Social.reached(99999,0))
+    }
+    @Test fun checkedLessonLinks(){
+        assertEquals("https://www.youtube.com/watch?v=abcdefghijk",Social.destination("https://youtu.be/abcdefghijk?si=test")?.second)
+        assertEquals(Social.IG,Social.destination("https://www.instagram.com/p/ABC_123/?igsh=abc")?.first)
+        assertEquals(Social.TG,Social.destination("https://t.me/classname/156")?.first)
+        for(url in listOf("https://www.youtube.com/shorts/abcdefghijk","https://www.instagram.com/reel/12345","https://youtube.com.invalid/watch?v=abcdefghijk","https://x@youtu.be/abcdefghijk","https://t.me/a/1","file:///tmp/test","http://youtu.be/abcdefghijk")){
+            assertNull(Social.destination(url))
+        }
+    }
+    @Test fun dailyLimitStopsSecondLaunch(){
+        val c=org.robolectric.RuntimeEnvironment.getApplication()
+        val p=Social.prefs(c)
+        p.edit().putBoolean("meter",true).putInt("cap_"+Social.IG,1).apply()
+        var hits=0
+        val meter=SocialMeter(c){hits++}
+        assertFalse(meter.change(Social.IG))
+        assertFalse(meter.change(Social.IG))
+        meter.change("other")
+        assertTrue(meter.change(Social.IG))
+        assertEquals(1,hits)
+        meter.stop()
+    }
     @Test fun examDayAndSleep(){
         val clock=java.util.Calendar.getInstance()
         clock.set(11,22);clock.set(12,40)
@@ -138,7 +171,7 @@ class CardScreenTest {
         val sheet=a.javaClass.getDeclaredField("sheet").apply{isAccessible=true}
         repeat(2){
             show.invoke(a,0)
-            for(name in listOf("examHub","cards","effects","later","courseBook","triangle","backupMenu")){
+            for(name in listOf("examHub","cards","effects","later","courseBook","triangle","backupMenu","socialHub","socialBudget","socialLinks")){
                 a.javaClass.getDeclaredMethod(name).apply{isAccessible=true}.invoke(a)
                 val d=sheet.get(a) as Dialog
                 assertTrue(d.isShowing)

@@ -174,7 +174,7 @@ class MainActivity: Activity() {
         worker.execute{
             val entries=runCatching{
                 val pm=packageManager
-                val safe=mutableSetOf<String?>(packageName,"com.android.settings","com.android.systemui","com.focuslock.app","com.focuslock.app.preview7","com.focuslock.app.preview71","com.focuslock.app.preview72","com.focuslock.app.preview73","com.focuslock.app.preview74",
+                val safe=mutableSetOf<String?>(packageName,"com.android.settings","com.android.systemui","com.focuslock.app","com.focuslock.app.preview7","com.focuslock.app.preview71","com.focuslock.app.preview72","com.focuslock.app.preview73","com.focuslock.app.preview74","com.focuslock.app.preview75",
                     runCatching{getSystemService(TelecomManager::class.java)?.defaultDialerPackage}.getOrNull(),
                     Intent(Settings.ACTION_SETTINGS).resolveActivity(pm)?.packageName,
                     Intent(Intent.ACTION_DIAL).resolveActivity(pm)?.packageName)
@@ -273,7 +273,7 @@ class MainActivity: Activity() {
         header.setPadding(dp(12),0,dp(12),0)
         header.addView(ImageView(this).apply { setImageResource(R.drawable.mark) },dp(58),dp(58))
         header.part(label("FocusLock",21).apply {gravity=Gravity.RIGHT})
-        header.addView(label(if(active)"●  در حال تمرکز" else "نسخه ۷٫۵",13,mint))
+        header.addView(label(if(active)"●  در حال تمرکز" else "نسخه ۷٫۶",13,mint))
         root.addView(header)
         body=box().apply {setPadding(dp(16),0,dp(16),dp(18))}
         val scroll=ScrollView(this);viewport=scroll
@@ -676,6 +676,177 @@ class MainActivity: Activity() {
             scheduled.post(cycle)
         }
     }
+    private fun socialLocked()=s.left()>0 || exams.all().any{it.live(System.currentTimeMillis())}
+    private fun socialHub(){
+        modal("شبکه‌های اجتماعی"){v,d->
+            val p=Social.prefs(this)
+            val fixed=socialLocked()
+            val status=label("",15,mint)
+            v.addView(status)
+            status.post(object:Runnable{
+                override fun run(){
+                    if(!status.isAttachedToWindow)return
+                    status.text=(if(enabled())"قفل برنامه متصل" else "قفل برنامه قطع")+"  •  "+if(SocialFilter.connected)"فیلتر متصل" else "فیلتر قطع"
+                    status.postDelayed(this,1500)
+                }
+            })
+            v.addView(button("لینک‌های درسی و دسترسی کوتاه",mint){socialLinks()})
+            v.addView(button("بودجه و مصرف هر برنامه",lilac){socialBudget()})
+            v.addView(label("قفل کامل همیشه اولویت دارد. برای مثال، اگر اینستاگرام در قفل‌ها باشد، تا دریافت مجوز درسی کل آن بسته است.",14,soft))
+            v.addView(button("انتخاب یکجای شبکه‌ها برای قفل کامل",night){
+                if(socialLocked())note("بازه فعال است")
+                else{
+                    selected.addAll(Social.apps.keys.intersect(apps.keys))
+                    s.p.edit().putStringSet("blocked",selected.toSet()).apply()
+                    show(1)
+                }
+            })
+            v.addView(label("فیلتر آزمایشی داخل برنامه‌ها",18,mint))
+            v.addView(label("سرویس دوم برای دو برنامه رسمی به ساختار صفحه دسترسی دارد. فقط شناسه‌های رابط و انتخاب تب بررسی می‌شود. متن، عکس و پیام گرفته نمی‌شود. به نسخه و چیدمان برنامه وابسته است. هنگام امتحان مهم، قفل کامل مطمئن‌تر است.",14,soft))
+            v.addView(button("تنظیمات دسترس‌پذیری • Reels / Shorts",night){
+                d.dismiss();startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            })
+            fun toggleSocial(key:String,title:String,default:Boolean){
+                val on=p.getBoolean(key,default)
+                v.addView(button((if(on)"✓   " else "○   ")+title,if(on)panel else night){
+                    if(socialLocked() && on && key!="filter")note("در جلسه امکان کاهش محدودیت وجود ندارد")
+                    else{p.edit().putBoolean(key,!on).apply();socialHub()}
+                })
+            }
+            toggleSocial("filter","بررسی بخش‌ها روی همین گوشی",false)
+            toggleSocial("always","خارج از جلسه هم فعال بماند",false)
+            toggleSocial("home","خروج به خانه به جای برگشت یک مرحله",false)
+            toggleSocial("scroll","یادآور اسکرول زیاد",false)
+            v.addView(label("اینستاگرام",17,mint))
+            Social.sections.forEach{(key,title)->
+                if(key=="shorts")v.addView(label("یوتیوب",17,mint))
+                toggleSocial(key,title+"   •   "+p.getInt("hits_"+key,0)+" تشخیص",key=="shorts"||key=="reels")
+            }
+            val hit=p.getLong("lastHit",0)
+            if(hit>0)v.addView(label("آخرین تشخیص • "+Social.sections[p.getString("lastSection","").orEmpty()]+" • "+date(hit),13,soft))
+            if(fixed)v.addView(label("برای توقف بررسی ساختار، کلید بررسی بخش‌ها را خاموش کن.",13,soft))
+            v.addView(button("پاک کردن آمار تشخیص بخش‌ها",night){
+                val ed=p.edit().remove("lastSection").remove("lastHit")
+                Social.sections.keys.forEach{ed.remove("hits_"+it)}
+                ed.apply();socialHub()
+            })
+        }
+    }
+    private fun socialBudget(){
+        modal("بودجه روزانه"){v,_->
+            val p=Social.prefs(this)
+            val on=p.getBoolean("meter",false)
+            v.addView(label("با سرویس اصلی، زمان و تعداد ورود برنامه‌های این فهرست به صورت تقریبی روی گوشی ثبت می‌شود. صفر یعنی نامحدود. پس از رسیدن به هر سقف، کل برنامه حتی با مجوز درسی تا روز بعد بسته می‌شود.",14,soft))
+            v.addView(button(if(on)"ثبت و محدودیت روزانه روشن است" else "فعال کردن ثبت و محدودیت روزانه",mint){
+                p.edit().putBoolean("meter",!on).apply();socialBudget()
+            })
+            if(!enabled())v.addView(button("فعال کردن سرویس اصلی",night){permissions()})
+            val sw=p.getBoolean("switch",true)
+            v.addView(button((if(sw)"✓ " else "○ ")+"هشدار جابه‌جایی سریع",night){
+                p.edit().putBoolean("switch",!sw).apply();socialBudget()
+            })
+            val day=s.day()
+            val list=Social.apps.keys.filter{it in apps}.sortedByDescending{p.getLong(Social.key(it,day),0)}
+            if(list.isEmpty())v.addView(label("هیچ برنامه پشتیبانی‌شده در فهرست پیدا نشد"))
+            var today=0L
+            var week=0L
+            val days=(0..6).map{s.day(-it)}
+            list.forEach{pkg->
+                val key=Social.key(pkg,day)
+                val ms=p.getLong(key,0)
+                today+=ms
+                val total=days.sumOf{p.getLong(Social.key(pkg,it),0)}
+                week+=total
+                val box=card()
+                box.addView(label(Social.apps.getValue(pkg)+"  •  "+time(ms),17,mint))
+                box.addView(label("امروز "+p.getInt("opens_"+key,0)+" بار • ۷ روز اخیر "+total/60000+" دقیقه",14,soft))
+                fun setting(k:String,title:String,max:Int){
+                    val old=p.getInt(k+pkg,0)
+                    box.addView(button(title+"  •  "+if(old==0)"نامحدود" else old.toString(),night){
+                        if(socialLocked())note("بعد از بازه تمرکز تغییر بده")
+                        else digits(title,0,max){
+                            if(!socialLocked())p.edit().putInt(k+pkg,it.toInt()).remove("warn_"+key).apply()
+                            socialBudget()
+                        }
+                    })
+                }
+                setting("mins_","سقف دقیقه در روز",1440)
+                setting("cap_","سقف تعداد ورود",999)
+                if(!socialLocked())box.addView(button("قانون پیشنهادی • ۲۰ دقیقه و ۵ ورود",night){
+                    if(!socialLocked())p.edit().putInt("mins_"+pkg,20).putInt("cap_"+pkg,5).apply()
+                    socialBudget()
+                })
+                v.addView(box)
+            }
+            v.addView(label("جمع امروز "+today/60000+" دقیقه • هفته اخیر "+week/60000+" دقیقه",16,mint))
+            if(!socialLocked())v.addView(button("پاک کردن سابقه مصرف و شمارنده‌ها",night){
+                confirm("پاک کردن آمار؟","شمارنده‌های امروز هم صفر می‌شوند. سقف‌های انتخابی باقی می‌مانند.","پاک کردن"){
+                    if(!socialLocked()){
+                        val edit=p.edit()
+                        p.all.keys.filter{it.firstOrNull()?.isDigit()==true||it.startsWith("opens_")||it.startsWith("warn_")}.forEach{edit.remove(it)}
+                        edit.apply()
+                    }
+                    socialBudget()
+                }
+            })
+            v.addView(button("بازگشت"){socialHub()})
+        }
+    }
+    private fun socialLinks(){
+        modal("منابع شبکه‌های اجتماعی"){v,_->
+            val p=Social.prefs(this)
+            val links=p.getStringSet("lessons",emptySet()).orEmpty().toSet()
+            v.addView(label("لینک ویدیوی معمولی یوتیوب، پست اینستاگرام یا پیام عمومی تلگرام. در برنامه اصلی باز می‌شود. محدودیت به یک پست تضمین نمی‌شود. ریلز و شورتس به عنوان لینک آموزشی ثبت نمی‌شوند.",14,soft))
+            if(!socialLocked()){
+                var url="";var title=""
+                v.addView(field("عنوان درس",""){title=it.trim().take(60)})
+                v.addView(field("https://…",""){url=it.trim()})
+                v.addView(button("ذخیره در گوشی",mint){
+                    val dest=Social.destination(url)
+                    if(socialLocked())note("بازه فعال است")
+                    else if(dest==null)note("لینک پشتیبانی نمی‌شود. نشانی اصلی ویدیو یا پست را وارد کن.")
+                    else{
+                        p.edit().putStringSet("lessons",links+dest.second).putString("name_"+dest.second,title).apply()
+                        socialLinks()
+                    }
+                })
+            }
+            links.sorted().forEach{url->
+                val dest=Social.destination(url)?:return@forEach
+                val title=p.getString("name_"+url,"").orEmpty().ifBlank{url}
+                v.addView(button(Social.apps[dest.first]+" • "+title,night){launchLesson(dest.first,dest.second)})
+                if(!socialLocked())v.addView(button("حذف از فهرست"){
+                    if(!socialLocked())p.edit().putStringSet("lessons",links-url).remove("name_"+url).apply()
+                    socialLinks()
+                })
+            }
+            v.addView(button("جزوه‌های آفلاین",lilac){show(2)})
+        }
+    }
+    private fun launchLesson(target:String,url:String){
+        val pkg=if(target==Social.TG && target !in apps && "org.telegram.messenger.web" in apps)"org.telegram.messenger.web" else target
+        val launch=Intent(Intent.ACTION_VIEW,Uri.parse(url)).setPackage(pkg)
+        if(pkg !in apps || launch.resolveActivity(packageManager)==null){note("برنامه سازگار با لینک پیدا نشد");return}
+        fun openLink(){runCatching{startActivity(launch)}.onFailure{note("باز کردن لینک ممکن نشد")}}
+        val now=System.currentTimeMillis()
+        val rules=Exams.blocked(exams.all(),now,pkg)
+        val basic=s.left()>0 && pkg in s.set("session_blocked")
+        val study=s.str("pass")==pkg && s.passLeft()>0
+        if((basic||rules.isNotEmpty())&&!enabled()){note("سرویس اصلی قطع است");return}
+        if(rules.size>1 || rules.any{now>=it.at}){note("به دلیل هم‌پوشانی یا شروع آزمون در دسترس نیست");return}
+        val e=rules.singleOrNull()
+        if(e!=null && exams.remaining(e,pkg)<=0){
+            if(basic&&!study){note("قفل جلسه و امتحان هم‌زمان است. از جزوه آفلاین استفاده کن.");return}
+            confirm("مجوز امتحان؟","یک نوبت تا ۵ دقیقه برای کل برنامه مصرف می‌شود.","ادامه"){
+                if(exams.grant(e,pkg,5))openLink() else note("مجوز در دسترس نیست")
+            }
+        }else if(basic&&!study){
+            if(s.opt("closed")==1){note("مجوزهای درسی بسته‌اند");return}
+            confirm("باز کردن درس؟","یک نوبت از سهمیه برای کل برنامه استفاده می‌شود.","ادامه"){
+                if(s.grant(pkg))openLink() else note("سهمیه یا فاصله زمانی را بررسی کن")
+            }
+        }else openLink()
+    }
     private fun links(){
         modal("صفحه‌خوان محدود"){v,_->
             val urls=exams.prefs.getStringSet("pages",emptySet()).orEmpty().toSet()
@@ -1074,7 +1245,7 @@ class MainActivity: Activity() {
                 if(!enabled())permissions() else diagnostics()
             })
             v.addView(button("تنظیمات دسترس‌پذیری",night){permissions()})
-            v.addView(label("اگر مجوز روشن است ولی وصل نمی‌شود، سرویس نسخه ۷٫۵ را در تنظیمات یک بار خاموش و روشن کن.",13,soft))
+            v.addView(label("اگر مجوز روشن است ولی وصل نمی‌شود، سرویس نسخه ۷٫۶ را در تنظیمات یک بار خاموش و روشن کن.",13,soft))
             val events=listOf("connected" to "آخرین اتصال","lost" to "آخرین قطع مشاهده‌شده","removed" to "آخرین حذف از برنامه‌های اخیر","failed" to "آخرین خطای پیگیری")
             events.forEach{(key,name)->val stamp=monitor.getLong(key,0);if(stamp>0)v.addView(label(name+" • "+date(stamp),13,soft))}
             v.addView(button("تنظیم اعلان زنده",night){
@@ -1085,7 +1256,7 @@ class MainActivity: Activity() {
             })
             v.addView(label(if(exams.ready())"✓ اعلان مجاز" else "× اعلان غیرفعال"))
             v.addView(label(if(ready)"معاف از بهینه‌سازی باتری" else "احتمال تأخیر در پس‌زمینه"))
-            v.addView(label("شیائومی و پوکو • در برنامه امنیت ← تنظیمات ← افزایش سرعت ← قفل برنامه‌ها، نسخه ۷٫۵ را انتخاب کن. شروع خودکار پس‌زمینه را در تنظیمات برنامه‌ها بررسی کن و در صورت نیاز باتری را روی بدون محدودیت بگذار.",14,soft))
+            v.addView(label("شیائومی و پوکو • در برنامه امنیت ← تنظیمات ← افزایش سرعت ← قفل برنامه‌ها، نسخه ۷٫۶ را انتخاب کن. شروع خودکار پس‌زمینه را در تنظیمات برنامه‌ها بررسی کن و در صورت نیاز باتری را روی بدون محدودیت بگذار.",14,soft))
             v.addView(button("اطلاعات برنامه و مجوزها",night){
                 startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+packageName)))
             })
@@ -1231,6 +1402,7 @@ class MainActivity: Activity() {
     private fun home() {
         val examCard=button("محافظ امتحان",lilac){examHub()}
         put(examCard)
+        put(button("شبکه‌های اجتماعی   •   ریلز و شورتس",mint){socialHub()})
         val health=button("وضعیت پس‌زمینه",panel){diagnostics()}
         put(health)
         val lastDoc=s.str("lastDoc")
@@ -1338,6 +1510,7 @@ class MainActivity: Activity() {
         put(label(if(study)"منابع درسی" else "برنامه‌های مزاحم",22))
         if(study) {
             put(button("دایره مثلثاتی تعاملی",lilac){triangle()})
+            put(button("لینک‌های درسی شبکه‌های اجتماعی",mint){socialLinks()})
             put(button("درس‌ها و پیشرفت فصل‌ها",mint){courseBook()})
             put(button("صفحات درسی ذخیره‌شده",lilac){links()})
             put(button("فلش‌کارت و دفتر اشتباهات",mint){cards()})

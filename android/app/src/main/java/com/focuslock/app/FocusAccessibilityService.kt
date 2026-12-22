@@ -10,6 +10,16 @@ class FocusAccessibilityService : AccessibilityService() {
     private val s by lazy { Session(this) }
     private val handler=Handler(Looper.getMainLooper())
     private var foreground=""
+    private val meter by lazy{SocialMeter(this){pkg->
+        if(foreground==pkg){
+            foreground=""
+            performGlobalAction(GLOBAL_ACTION_HOME)
+            if(!Signals.muted(this)){
+                MotionNotice.play(this,"block","سقف روزانه تمام شد","فردا دوباره فرصت داری")
+                Signals.send(this,"block","سقف روزانه تمام شد","زمان یا تعداد ورود امروز تمام شده است")
+            }
+        }
+    }}
     private val check=Runnable { enforce() }
     private val exams by lazy { CalendarStore(this) }
     private var protectedIds=setOf<String>()
@@ -36,10 +46,11 @@ class FocusAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event:AccessibilityEvent?) {
         if(event?.eventType!=AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg=event.packageName?.toString() ?: return
-        if(pkg=="com.android.systemui" || pkg=="android"){foreground="";return}
+        if(pkg=="com.android.systemui" || pkg=="android"){return}
         foreground=pkg
         s.schedule()
         enforce()
+        meter.change(foreground)
     }
     private fun enforce() {
         handler.removeCallbacks(check)
@@ -79,12 +90,14 @@ class FocusAccessibilityService : AccessibilityService() {
         s.p.edit().putLong("attempts",s.num("attempts")+1).putLong("tries",s.num("tries")+1).apply()
         performGlobalAction(GLOBAL_ACTION_HOME)
         foreground=""
+        meter.stop()
         Signals.blocked(this)
     }
     override fun onInterrupt() {}
     private fun disconnect(){
         if(!connected)return
         connected=false
+        meter.stop()
         recheck=null
         handler.removeCallbacksAndMessages(null)
         foreground=""

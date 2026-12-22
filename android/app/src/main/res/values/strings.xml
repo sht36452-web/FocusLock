@@ -1,6 +1,7 @@
 <resources>
 <color name="night">#0E1324</color>
-<string name="app_name">FocusLock Preview 7.5</string>
+<string name="app_name">FocusLock Preview 7.6</string>
 <string name="accessibility_description">در زمان تمرکز، با تشخیص نام بستهٔ برنامه‌های انتخابی به صفحهٔ اصلی برمی‌گردی. محتوای پنجره‌ها خوانده نمی‌شود.</string>
-<string name="blocker_name">FocusLock Preview 7.5 • تمرکز</string>
+<string name="blocker_name">FocusLock Preview 7.6 • تمرکز</string>
+<string name="social_description">اختیاری • برای شناسایی بخش‌های انتخابی اینستاگرام و یوتیوب، ساختار پنجره و شناسه دکمه‌ها روی دستگاه بررسی می‌شود. از متن پیام، تصویر و صدای صفحه استفاده نمی‌شود. در صورت تشخیص، بازگشت یا خروج از برنامه انجام می‌شود.</string>
 </resources>
