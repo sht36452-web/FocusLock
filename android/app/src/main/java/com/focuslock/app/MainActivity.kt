@@ -208,7 +208,7 @@ class MainActivity: Activity() {
         header.setPadding(dp(12),0,dp(12),0)
         header.addView(ImageView(this).apply { setImageResource(R.drawable.mark) },dp(58),dp(58))
         header.part(label("FocusLock",21).apply {gravity=Gravity.RIGHT})
-        header.addView(label(if(active)"●  در حال تمرکز" else "نسخه ۵٫۲",13,mint))
+        header.addView(label(if(active)"●  در حال تمرکز" else "نسخه ۶٫۰",13,mint))
         root.addView(header)
         body=box().apply {setPadding(dp(16),0,dp(16),dp(18))}
         val scroll=ScrollView(this);viewport=scroll
@@ -330,6 +330,51 @@ class MainActivity: Activity() {
                     }
                 })
             }
+        }
+    }
+    private fun garden(){
+        modal("باغ مطالعه"){v,_->
+            val minutes=s.num("total")/60000L
+            val trees=minutes/60
+            val tokens=minutes/30-exams.prefs.getInt("spent",0)
+            v.addView(label("درخت‌ها  "+trees+"    •    سکه‌ها  "+tokens,19,mint))
+            v.addView(label("هر ۶۰ دقیقه یک درخت و هر ۳۰ دقیقه یک سکه از جلسات تکمیل شده. هر صفحه از باغ ۱۲ درخت دارد.",14,soft))
+            val golden=exams.prefs.getBoolean("gold",false)
+            val art=object:View(this@MainActivity){
+                override fun onDraw(canvas:Canvas){
+                    val p=Paint(Paint.ANTI_ALIAS_FLAG)
+                    val w=width/4f
+                    val h=height/3f
+                    for(i in 0..11){
+                        val x=w*(i%4+.5f);val y=h*(i/4+.68f)
+                        val size=minOf(w,h)
+                        val full=i<trees%12
+                        val fraction=if(full)1f else if(i.toLong()==trees%12).26f+(minutes%60)/85f else 0f
+                        p.color=Color.rgb(52,73,91)
+                        canvas.drawOval(x-size*.32f,y-size*.07f,x+size*.32f,y+size*.07f,p)
+                        if(fraction>0){
+                            p.color=Color.rgb(220,162,100)
+                            canvas.drawRect(x-size*.033f,y-size*.3f*fraction,x+size*.033f,y,p)
+                            p.color=if(golden)Color.rgb(249,194,81) else Color.rgb(64,194,145)
+                            canvas.drawCircle(x,y-size*.34f*fraction,size*.245f*fraction,p)
+                            p.color=if(golden)Color.rgb(255,224,145) else Color.rgb(122,237,196)
+                            canvas.drawCircle(x-size*.08f*fraction,y-size*.4f*fraction,size*.12f*fraction,p)
+                        }
+                    }
+                }
+            }
+            v.addView(art,-1,dp(253))
+            v.addView(label("باغ "+(1+trees/12)+"  •  تا درخت بعد "+(60-minutes%60)+" دقیقه"))
+            val medals=listOf(1,10,100,1000).joinToString("    "){(if(trees>=it)"✓ " else "○ ")+it+" ساعت"}
+            v.addView(label(medals,14,lilac))
+            if(!golden)v.addView(button("رنگ طلایی باغ • ۵ سکه",night){
+                if(tokens<5)note("هنوز سکه کافی نداری")
+                else{
+                    exams.prefs.edit().putBoolean("gold",true).putInt("spent",5).apply()
+                    garden()
+                }
+            })
+            v.addView(label("پیشنهاد استراحت امروز • "+(s.num("done"+s.day())/1800000L*5)+" دقیقه. این پیشنهاد قفل امتحان را باز نمی‌کند.",14,soft))
         }
     }
     private var calmDialog:Dialog?=null
@@ -759,6 +804,7 @@ class MainActivity: Activity() {
     }
     private fun stats(){
         put(label("گزارش تمرکز",22))
+        put(button("باغ مطالعه و پاداش‌ها",mint){garden()})
         val data=exams.prefs
         val good=data.getInt("correct",0)
         val bad=data.getInt("wrong",0)
