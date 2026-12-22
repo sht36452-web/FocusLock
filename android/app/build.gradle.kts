@@ -27,8 +27,8 @@ android {
         applicationId = "com.focuslock.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "4.5"
+        versionCode = 10
+        versionName = "5.0"
     }
 }
 

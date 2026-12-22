@@ -208,7 +208,7 @@ class MainActivity: Activity() {
         header.setPadding(dp(12),0,dp(12),0)
         header.addView(ImageView(this).apply { setImageResource(R.drawable.mark) },dp(58),dp(58))
         header.part(label("FocusLock",21).apply {gravity=Gravity.RIGHT})
-        header.addView(label(if(active)"●  در حال تمرکز" else "نسخه ۴٫۵",13,mint))
+        header.addView(label(if(active)"●  در حال تمرکز" else "نسخه ۵٫۰",13,mint))
         root.addView(header)
         body=box().apply {setPadding(dp(16),0,dp(16),dp(18))}
         val scroll=ScrollView(this);viewport=scroll
@@ -681,6 +681,26 @@ class MainActivity: Activity() {
     }
     private fun stats(){
         put(label("گزارش تمرکز",22))
+        val data=exams.prefs
+        val good=data.getInt("correct",0)
+        val bad=data.getInt("wrong",0)
+        val info=card()
+        info.addView(label("مرور و امتحانات",17,mint))
+        info.addView(label(if(good+bad==0)"هنوز کارتی ارزیابی نشده" else "درست "+good+" • نیاز به مرور "+bad+" • "+(100L*good/(good+bad))+"٪"))
+        val allExams=exams.all()
+        info.addView(label("ورود محدود شده در امتحانات • "+allExams.sumOf{data.getInt("hits_"+it.id,0)}))
+        info.addView(label("نوبت درسی گرفته شده • "+allExams.sumOf{data.getInt("used"+it.id,0)}))
+        fun minutes(days:IntRange)=days.sumOf{s.num("done"+s.day(-it))}/60000
+        val week=minutes(0..6)
+        val delta=week-minutes(7..13)
+        info.addView(label("۷ روز اخیر "+week+" دقیقه • تغییر نسبت به ۷ روز قبلی "+(if(delta>0)"+" else "")+delta))
+        info.addView(label("۳۰ روز اخیر "+minutes(0..29)+" دقیقه • بر مبنای جلسات ثبت‌شده، بدون سنجش توجه واقعی",13,soft))
+        info.addView(button("ذخیره گزارش ۳۰ روزه CSV",night){
+            runCatching{startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply{
+                addCategory(Intent.CATEGORY_OPENABLE);type="text/csv";putExtra(Intent.EXTRA_TITLE,"FocusLock-30.csv")
+            },73)}.onFailure{note("انتخابگر فایل در دسترس نیست")}
+        })
+        put(info)
         val sum=s.num("total")/60000
         val today=s.num("done"+s.day())/60000
         val target=s.opt("target",120)
@@ -879,6 +899,15 @@ class MainActivity: Activity() {
     }
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
         super.onActivityResult(requestCode,resultCode,data)
+        if(requestCode==73 && resultCode==RESULT_OK){
+            val dest=data?.data?:return
+            val rows=(29 downTo 0).joinToString("\n"){s.day(-it)+","+s.num("done"+s.day(-it))/60000}
+            Thread{
+                val ok=runCatching{requireNotNull(contentResolver.openOutputStream(dest)).bufferedWriter().use{it.write("\uFEFFروز,دقیقه\n"+rows)}}.isSuccess
+                runOnUiThread{if(!isDestroyed)note(if(ok)"گزارش ذخیره شد" else "ذخیره نشد")}
+            }.start()
+            return
+        }
         if(requestCode!=72 || resultCode!=RESULT_OK)return
         val uri=data?.data ?: return
         val file=java.io.File(filesDir,java.util.UUID.randomUUID().toString()+".pdf")
