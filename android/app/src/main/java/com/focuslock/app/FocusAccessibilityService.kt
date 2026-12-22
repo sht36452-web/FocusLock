@@ -23,13 +23,16 @@ class FocusAccessibilityService : AccessibilityService() {
             val now=System.currentTimeMillis()
             val list=exams.all()
             val ids=list.filter{it.live(now)}.map{it.id}.toSet()
-            if(ids!=protectedIds || (!was && s.left()>0)) enforce()
+            if(ids!=protectedIds || (!was && s.left()>0)) {
+                enforce()
+                SessionMonitor.refresh(this@FocusAccessibilityService)
+            }
             protectedIds=ids
             val next=list.map{it.from}.filter{it>now}.minOrNull()
             handler.postDelayed(this,((next?: (now+30000))-now).coerceIn(100L,30000L))
         }
     }
-    override fun onServiceConnected(){super.onServiceConnected();connected=true;recheck={handler.removeCallbacks(pulse);handler.post(pulse);enforce()};handler.removeCallbacks(pulse);handler.post(pulse)}
+    override fun onServiceConnected(){super.onServiceConnected();connected=true;SessionMonitor.link(this,true);SessionMonitor.refresh(this);recheck={handler.removeCallbacks(pulse);handler.post(pulse);enforce()};handler.removeCallbacks(pulse);handler.post(pulse)}
     override fun onAccessibilityEvent(event:AccessibilityEvent?) {
         if(event?.eventType!=AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg=event.packageName?.toString() ?: return
@@ -60,7 +63,7 @@ class FocusAccessibilityService : AccessibilityService() {
             performGlobalAction(GLOBAL_ACTION_HOME)
             foreground=""
             Toast.makeText(this,text,Toast.LENGTH_SHORT).show()
-            if(repeat && exams.all().none{now>=it.at && now<it.end}){warned=ms;exams.alert(text)}
+            if(repeat && exams.all().none{now>=it.at && now<it.end}){warned=ms;exams.alert(if(exams.prefs.getBoolean("privateAlerts",false))"پنج دقیقه مرور کن" else text)}
             return
         }
         if(s.left()==0L || foreground !in s.set("session_blocked")) return
@@ -79,5 +82,17 @@ class FocusAccessibilityService : AccessibilityService() {
         Toast.makeText(this,"زمان تمرکز است • برای جزوه از FocusLock دسترسی بگیر",Toast.LENGTH_SHORT).show()
     }
     override fun onInterrupt() {}
-    override fun onDestroy() { connected=false; recheck=null; handler.removeCallbacksAndMessages(null); super.onDestroy() }
+    private fun disconnect(){
+        if(!connected)return
+        connected=false
+        recheck=null
+        handler.removeCallbacksAndMessages(null)
+        foreground=""
+        SessionMonitor.link(this,false)
+    }
+    override fun onUnbind(intent:android.content.Intent?):Boolean{
+        disconnect()
+        return super.onUnbind(intent)
+    }
+    override fun onDestroy(){disconnect();super.onDestroy()}
 }

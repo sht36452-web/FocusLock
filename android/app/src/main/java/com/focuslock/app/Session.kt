@@ -45,6 +45,7 @@ class Session(val ctx: Context) {
             .remove("exit").remove("pinWait").putBoolean("active",true).putString("goal",goal).putInt("limit",limit)
             .putStringSet("blocked",if(scheduled)set("blocked") else blocked.toSet()).putStringSet("session_blocked",blocked.toSet())
             .remove("pass").remove("until").putLong("tries",0).apply()
+        SessionMonitor.refresh(ctx)
     }
     fun waitTime()=(Rules.next(num("older"),num("reserved"))-now()).coerceAtLeast(0L)
     fun grant(pkg:String):Boolean {
@@ -75,5 +76,6 @@ class Session(val ctx: Context) {
     fun cancel(){
         p.edit().putBoolean("active",false).remove("pass").remove("until").remove("exit")
             .putLong("cancelled",num("cancelled")+1).apply()
+        SessionMonitor.refresh(ctx)
     }
 }

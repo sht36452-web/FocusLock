@@ -9,19 +9,22 @@ class ExamAlarm:BroadcastReceiver(){
         val x=CalendarStore(c)
         x.sync(i.action=="com.focuslock.app.EXAM")
         FocusAccessibilityService.recheck?.invoke()
+        SessionMonitor.refresh(c)
     }
 }
 class CalendarStore(val c:Context){
     val prefs=c.getSharedPreferences("exams4",0)
     val nm=c.getSystemService(NotificationManager::class.java)!!
     private val channel="exam4"
-    fun all():List<Exam>{
+    fun all()=records().filterNot{it.paused}
+    fun records():List<Exam>{
         val raw=prefs.getString("list","[]")!!
         if(cacheKey==raw)return cached
         val a=JSONArray(raw)
         cached=(0 until a.length()).map{
             val j=a.getJSONObject(it)
-            Exam(j.getString("id"),j.getString("n"),j.getLong("a"),j.getInt("d"),j.getInt("h"),j.getInt("t"),j.getString("p").split(",").filter{it.isNotEmpty()}.toSet())
+            Exam(j.getString("id"),j.getString("n"),j.getLong("a"),j.getInt("d"),j.getInt("h"),j.getInt("t"),j.getString("p").split(",").filter{it.isNotEmpty()}.toSet(),
+                j.optString("alerts","1440,120,30").split(",").mapNotNull{it.toIntOrNull()}.toSet(),j.optBoolean("paused",false))
         }.sortedBy{it.at}
         cacheKey=raw
         return cached
@@ -55,15 +58,16 @@ class CalendarStore(val c:Context){
         prefs.all.keys.filter{it.contains(e.id)}.forEach{edit.remove(it)}
         edit.apply()
         if(prefs.getString("examPass","")==e.id)closePass()
-        save(all().filterNot{it.id==e.id})
+        save(records().filterNot{it.id==e.id})
     }
     fun save(items:List<Exam>){
         val a=JSONArray()
         items.forEach{a.put(JSONObject().put("id",it.id).put("n",it.name).put("a",it.at).put("d",it.duration)
-            .put("h",it.before).put("t",it.trip).put("p",it.apps.joinToString(",")))}
+            .put("h",it.before).put("t",it.trip).put("alerts",it.alerts.joinToString(",")).put("paused",it.paused).put("p",it.apps.joinToString(",")))}
         prefs.edit().putString("list",a.toString()).apply()
         nm.cancel(412)
         sync(false)
+        SessionMonitor.refresh(c)
         FocusAccessibilityService.recheck?.invoke()
     }
     fun ready()=nm.areNotificationsEnabled() && nm.getNotificationChannel(channel)?.importance!=NotificationManager.IMPORTANCE_NONE
@@ -86,7 +90,7 @@ class CalendarStore(val c:Context){
             val lines=all.filter{now<it.at}.mapNotNull{e->
                 e.reminders().filterKeys{it in old..now}.maxByOrNull{it.key}?.let{e.name+" • "+it.value.joinToString("، ")}
             }
-            if(lines.isNotEmpty())alert(lines.joinToString("\n")+if(FocusAccessibilityService.connected)"" else "\nسرویس تمرکز قطع است")
+            if(lines.isNotEmpty())alert((if(prefs.getBoolean("privateAlerts",false))"زمان بررسی برنامه امتحان" else lines.joinToString("\n"))+if(FocusAccessibilityService.connected)"" else "\nسرویس تمرکز قطع است")
         }
         val am=c.getSystemService(AlarmManager::class.java)!!
         val pi=PendingIntent.getBroadcast(c,41,Intent(c,ExamAlarm::class.java).setAction("com.focuslock.app.EXAM"),PendingIntent.FLAG_IMMUTABLE)

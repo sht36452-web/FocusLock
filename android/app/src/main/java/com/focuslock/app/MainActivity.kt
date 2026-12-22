@@ -174,7 +174,7 @@ class MainActivity: Activity() {
         worker.execute{
             val entries=runCatching{
                 val pm=packageManager
-                val safe=mutableSetOf<String?>(packageName,"com.android.settings","com.android.systemui","com.focuslock.app","com.focuslock.app.preview7",
+                val safe=mutableSetOf<String?>(packageName,"com.android.settings","com.android.systemui","com.focuslock.app","com.focuslock.app.preview7","com.focuslock.app.preview71",
                     runCatching{getSystemService(TelecomManager::class.java)?.defaultDialerPackage}.getOrNull(),
                     Intent(Settings.ACTION_SETTINGS).resolveActivity(pm)?.packageName,
                     Intent(Intent.ACTION_DIAL).resolveActivity(pm)?.packageName)
@@ -215,7 +215,7 @@ class MainActivity: Activity() {
             handler.postDelayed(this,1000)
         }
     }
-    override fun onResume(){super.onResume();handler.post(tick)}
+    override fun onResume(){super.onResume();SessionMonitor.refresh(this);handler.post(tick)}
     override fun onPause(){calmDialog?.dismiss();handler.removeCallbacks(tick);super.onPause()}
     private fun show(index:Int) {
         sheet?.dismiss()
@@ -234,7 +234,7 @@ class MainActivity: Activity() {
         header.setPadding(dp(12),0,dp(12),0)
         header.addView(ImageView(this).apply { setImageResource(R.drawable.mark) },dp(58),dp(58))
         header.part(label("FocusLock",21).apply {gravity=Gravity.RIGHT})
-        header.addView(label(if(active)"●  در حال تمرکز" else "نسخه ۷٫۱",13,mint))
+        header.addView(label(if(active)"●  در حال تمرکز" else "نسخه ۷٫۲",13,mint))
         root.addView(header)
         body=box().apply {setPadding(dp(16),0,dp(16),dp(18))}
         val scroll=ScrollView(this);viewport=scroll
@@ -637,14 +637,54 @@ class MainActivity: Activity() {
             }
         }
     }
+    private fun connectionText()=when{
+        enabled()->"● دسترس‌پذیری متصل"
+        SessionMonitor.configured(this)->"مجوز روشن است اما سرویس وصل نیست"
+        else->"دسترس‌پذیری خاموش است"
+    }
     private fun diagnostics(){
         modal("بررسی پیش از شروع"){v,_->
             val power=getSystemService(PowerManager::class.java)!!
             val ready=power.isIgnoringBatteryOptimizations(packageName)
-            v.addView(label(if(enabled())"✓ سرویس متصل" else "× سرویس قطع است"))
+            val monitor=SessionMonitor.prefs(this)
+            val on=monitor.getBoolean("monitor",true)
+            val status=label("",15,mint)
+            v.addView(status)
+            status.post(object:Runnable{
+                override fun run(){
+                    if(!status.isAttachedToWindow)return
+                    val state=when{
+                        SessionMonitor.running()->"پیگیری جلسه روشن"
+                        !on->"پیگیری خاموش"
+                        SessionMonitor.remaining(this@MainActivity)<=0L->"در انتظار جلسه یا بازه امتحان"
+                        else->"پیگیری متوقف • تلاش دوباره را بزن"
+                    }
+                    status.text=connectionText()+"\n"+state
+                    status.postDelayed(this,1500)
+                }
+            })
+            v.addView(label("پیگیری با اعلان زنده فقط هنگام جلسه یا امتحان فعال است. خاموش کردن آن، خود جلسه را لغو نمی‌کند.",13,soft))
+            v.addView(button(if(on)"خاموش کردن پیگیری زنده" else "روشن کردن پیگیری زنده",night){
+                monitor.edit().putBoolean("monitor",!on).apply()
+                SessionMonitor.refresh(this);diagnostics()
+            })
+            v.addView(button("بررسی دوباره و ادامه جلسه",mint){
+                SessionMonitor.refresh(this);FocusAccessibilityService.recheck?.invoke()
+                if(!enabled())permissions() else diagnostics()
+            })
+            v.addView(button("تنظیمات دسترس‌پذیری",night){permissions()})
+            v.addView(label("اگر مجوز روشن است ولی وصل نمی‌شود، سرویس نسخه ۷٫۲ را در تنظیمات یک بار خاموش و روشن کن.",13,soft))
+            val events=listOf("connected" to "آخرین اتصال","lost" to "آخرین قطع مشاهده‌شده","removed" to "آخرین حذف از برنامه‌های اخیر","failed" to "آخرین خطای پیگیری")
+            events.forEach{(key,name)->val stamp=monitor.getLong(key,0);if(stamp>0)v.addView(label(name+" • "+date(stamp),13,soft))}
+            v.addView(button("تنظیم اعلان زنده",night){
+                if(Build.VERSION.SDK_INT>=33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0 && !exams.prefs.getBoolean("asked",false)){
+                    exams.prefs.edit().putBoolean("asked",true).apply()
+                    requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"),41)
+                }else startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,packageName))
+            })
             v.addView(label(if(exams.ready())"✓ اعلان مجاز" else "× اعلان غیرفعال"))
             v.addView(label(if(ready)"معاف از بهینه‌سازی باتری" else "احتمال تأخیر در پس‌زمینه"))
-            v.addView(label("روی شیائومی، در اطلاعات برنامه تنظیمات باتری و شروع خودکار را بررسی کن. پس از راه‌اندازی دوباره، وضعیت سرویس را در این صفحه ببین.",14,soft))
+            v.addView(label("شیائومی و پوکو • در برنامه امنیت ← تنظیمات ← افزایش سرعت ← قفل برنامه‌ها، نسخه ۷٫۲ را انتخاب کن. شروع خودکار پس‌زمینه را در تنظیمات برنامه‌ها بررسی کن و در صورت نیاز باتری را روی بدون محدودیت بگذار.",14,soft))
             v.addView(button("اطلاعات برنامه و مجوزها",night){
                 startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+packageName)))
             })
@@ -653,7 +693,7 @@ class MainActivity: Activity() {
                 if(!enabled() || selected.isEmpty() || s.left()>0 || exams.all().any{it.live(System.currentTimeMillis())})note("سرویس و انتخاب‌ها را بررسی کن و منتظر پایان جلسه بمان")
                 else confirm("تمرین محدودیت","این برنامه‌ها برای یک دقیقه محدود می‌شوند.\n"+selected.joinToString("، "){apps[it]?:it},"شروع"){
                     val now=System.currentTimeMillis()
-                    exams.save(exams.all()+Exam("test"+now,"تمرین",now,1,0,0,selected.toSet()))
+                    exams.save(exams.records()+Exam("test"+now,"تمرین",now,1,0,0,selected.toSet()))
                     show(0)
                 }
             })
@@ -691,10 +731,21 @@ class MainActivity: Activity() {
             v.addView(button("برنامه جبرانی • از همین لحظه",lilac){plan()})
             v.addView(button("انتخاب برنامه‌ها • "+selected.size,night){show(1)})
             v.addView(button("باز کردن کتابخانه جزوه‌ها",night){show(2)})
-            val all=exams.all()
+            val privacy=exams.prefs.getBoolean("privateAlerts",false)
+            v.addView(button(if(privacy)"نام درس در اعلان‌ها پنهان است" else "پنهان کردن نام درس در اعلان‌ها",night){
+                exams.prefs.edit().putBoolean("privateAlerts",!privacy).apply();examHub()
+            })
+            val all=exams.records()
             all.forEach{e->
                 val live=e.live(now)
                 val c=card()
+                if(e.paused){
+                    c.addView(label(e.name+" • به تعویق افتاده",17,lilac))
+                    c.addView(button("ثبت زمان جدید",night){editExam(e)})
+                    c.addView(button("حذف",night){confirm("حذف آزمون؟",e.name,"حذف"){exams.remove(e);examHub()}})
+                    v.addView(c)
+                    return@forEach
+                }
                 c.addView(label(e.name+"  •  "+when{live->"بازه فعال";now>=e.end->"تمام شده";else->"پیش رو"},17,mint))
                 c.addView(label(date(e.at)+"  •  "+e.duration+" دقیقه"))
                 c.addView(label("محدودیت از "+date(e.from)+" تا "+date(e.end),13,soft))
@@ -702,6 +753,13 @@ class MainActivity: Activity() {
                 c.addView(label("تلاش ورود  "+exams.prefs.getInt("hits_"+e.id,0),13,soft))
                 c.addView(button("چک‌لیست و محل آزمون",night){prep(e)})
                 if(live && now<e.at)c.addView(button("مجوز کوتاه درسی",mint){studyExam(e)})
+                if(now<e.end && !e.id.startsWith("test"))c.addView(button("تعویق تا اعلام تاریخ جدید",night){
+                    confirm("تعویق "+e.name+"؟","هشدار و قفل همین آزمون متوقف می‌شود. درس و چک‌لیست محفوظ می‌مانند.","تعویق"){
+                        exams.closePass()
+                        exams.save(exams.records().map{if(it.id==e.id)it.copy(paused=true) else it})
+                        examHub()
+                    }
+                })
                 if(now<e.from)c.addView(button("ویرایش زمان و درس",night){editExam(e)})
                 c.addView(button(if(live)"خروج ضروری از این محدودیت" else "حذف امتحان",night){
                     confirm("حذف "+e.name+"؟","هشدارها و محدودیت همین امتحان حذف می‌شوند. جلسه‌های دیگر ادامه دارند.","تأیید حذف"){
@@ -714,12 +772,13 @@ class MainActivity: Activity() {
     }
     private fun editExam(old:Exam?=null){
         val whenAt=java.util.Calendar.getInstance().apply{
-            if(old==null){add(5,1);set(11,9);set(12,0);set(13,0);set(14,0)}else timeInMillis=old.at
+            if(old==null || old.paused){add(5,1);set(11,9);set(12,0);set(13,0);set(14,0)}else timeInMillis=old.at
         }
         var name=old?.name?:""
         var duration=old?.duration?:90
         var hours=old?.before?:12
         var trip=old?.trip?:45
+        val alerts=(old?.alerts?:setOf(1440,120,30)).toMutableSet()
         var chosen=old?.apps?:selected.toSet()
         fun form(){
             modal("زمان امتحان • شمسی"){v,d->
@@ -738,17 +797,21 @@ class MainActivity: Activity() {
                 number("مدت امتحان به دقیقه",duration,1,720){duration=it}
                 number("چند ساعت قبل محدود شود؟",hours,1,168){hours=it}
                 number("زمان مسیر به دقیقه",trip,0,300){trip=it}
-                v.addView(label("هشدارهای ۲۴ ساعت، ۲ ساعت و ۳۰ دقیقه قبل + شروع محدودیت و حرکت. زمان‌های گذشته رد می‌شوند.",13,soft))
+                v.addView(label("یادآورها به دقیقه پیش از آزمون • برای حذف لمس کن. زمان حرکت و شروع قفل جداست.",13,soft))
+                alerts.sortedDescending().forEach{m->
+                    v.addView(button("حذف یادآور "+m+" دقیقه قبل",night){alerts.remove(m);form()})
+                }
+                if(alerts.size<8)v.addView(button("＋ یادآور دلخواه",night){digits("چند دقیقه قبل از امتحان؟",1,10080){alerts.add(it.toInt());form()}})
                 v.addView(button("بازبینی و ثبت",mint){
-                    val e=Exam(old?.id?:java.util.UUID.randomUUID().toString(),name.trim(),whenAt.timeInMillis,duration,hours,trip,chosen)
+                    val e=Exam(old?.id?:java.util.UUID.randomUUID().toString(),name.trim(),whenAt.timeInMillis,duration,hours,trip,chosen,alerts.toSet())
                     val now=System.currentTimeMillis()
                     when{
                         name.isBlank()->note("نام درس را بنویس")
                         e.at<=now->note("زمان آینده را انتخاب کن")
                         chosen.isEmpty()->note("اول از قفل‌ها برنامه انتخاب کن")
-                        old!=null && now>=old.from->note("زمان ویرایش تمام شده")
+                        old!=null && !old.paused && now>=old.from->note("زمان ویرایش تمام شده")
                         else->confirm("ثبت "+e.name+"؟","آزمون "+date(e.at)+"\nمحدودیت از "+date(e.from)+" تا "+date(e.end)+"\n"+chosen.joinToString("، "){apps[it]?:it}+"\nمجوز عادی جلسه این محدودیت را لغو نمی‌کند. برنامه‌های ضروری را بررسی کن."+if(enabled())"" else "\nهشدار • سرویس خاموش است","ثبت"){
-                            exams.save(exams.all().filterNot{it.id==e.id}+e)
+                            exams.save(exams.records().filterNot{it.id==e.id}+e)
                             examHub()
                         }
                     }
@@ -760,6 +823,8 @@ class MainActivity: Activity() {
     private fun home() {
         val examCard=button("محافظ امتحان",lilac){examHub()}
         put(examCard)
+        val health=button("وضعیت پس‌زمینه",panel){diagnostics()}
+        put(health)
         if(s.opt("shortcuts")==1){
             val quick=box(true)
             quick.part(button("مرور",panel){cards()})
@@ -819,6 +884,8 @@ class MainActivity: Activity() {
             val current=System.currentTimeMillis()
             if(current/1000!=previousSecond){
                 previousSecond=current/1000
+                val statusLine=connectionText()+"  •  "+if(SessionMonitor.running())"پیگیری روشن" else "بررسی پس‌زمینه"
+                if(health.text!=statusLine)health.text=statusLine
                 val e=exams.all().firstOrNull{it.end>current}
                 examCard.text=if(e==null)"محافظ امتحان    ＋    ثبت آزمون" else e.name+"  •  "+(if(current>=e.at)"در حال برگزاری" else time(e.at-current))+"\n"+(if(!enabled())"سرویس خاموش" else if(e.live(current))"محدودیت فعال" else "شروع محدودیت "+date(e.from))+(if(exams.ready())"" else " • اعلان خاموش")
             }
