@@ -208,7 +208,7 @@ class MainActivity: Activity() {
         header.setPadding(dp(12),0,dp(12),0)
         header.addView(ImageView(this).apply { setImageResource(R.drawable.mark) },dp(58),dp(58))
         header.part(label("FocusLock",21).apply {gravity=Gravity.RIGHT})
-        header.addView(label(if(active)"●  در حال تمرکز" else "نسخه ۶٫۰",13,mint))
+        header.addView(label(if(active)"●  در حال تمرکز" else "نسخه ۶٫۵",13,mint))
         root.addView(header)
         body=box().apply {setPadding(dp(16),0,dp(16),dp(18))}
         val scroll=ScrollView(this);viewport=scroll
@@ -330,6 +330,45 @@ class MainActivity: Activity() {
                     }
                 })
             }
+        }
+    }
+    private fun coach(){
+        modal("مربی آفلاین"){v,_->
+            val prefs=exams.prefs
+            val now=System.currentTimeMillis()
+            val next=exams.all().firstOrNull{it.end>now}
+            val budget=prefs.getInt("budget",50)
+            val free=minOf(budget, next?.let{((it.at-it.trip*60000L-now)/60000L).toInt()}?:budget)
+            val wins=Coach.options.associateWith{prefs.getInt("wins"+it,0)}
+            val trials=Coach.options.associateWith{prefs.getInt("tries"+it,0)}
+            val n=Coach.suggest(free,wins,trials)
+            v.addView(label("پیشنهاد بر اساس ارزیابی‌های خودت و زمان تا حرکت است. داده‌ها فقط روی گوشی می‌مانند.",14,soft))
+            v.addView(button("وقت آزاد • "+budget+" دقیقه",night){digits("زمان تا استراحت",1,180){prefs.edit().putInt("budget",it.toInt()).apply();coach()}})
+            if(n!=null){
+                v.addView(label((next?.name?:"تمرکز")+" • "+n+" دقیقه",20,mint))
+                if(!active)v.addView(button("تنظیم تایمر بدون شروع",mint){length=n;goal=next?.name?:"تمرکز";show(0)})
+            }else v.addView(label("فرصت مطالعه تمام شده. زمان حرکت یا آزمون است.",16,lilac))
+            v.addView(label("جلسه قبلی را ارزیابی کن",17))
+            Coach.options.forEach{m->
+                val row=box(true)
+                row.part(label(m.toString()+" دقیقه • "+wins[m]+"/"+trials[m],13))
+                fun rate(ok:Boolean){
+                    prefs.edit().putInt("tries"+m,trials.getValue(m)+1).putInt("wins"+m,wins.getValue(m)+(if(ok)1 else 0)).apply()
+                    coach()
+                }
+                row.part(button("مناسب",night){rate(true)})
+                row.part(button("سخت",night){rate(false)})
+                v.addView(row)
+            }
+            if(prefs.getInt("wrong",0)>prefs.getInt("correct",0))v.addView(button("پیشنهاد • مرور کارت‌ها",lilac){cards()})
+            v.addView(button("برنامه جبرانی"){plan()})
+            v.addView(button("پاک کردن ارزیابی‌ها"){
+                confirm("شروع دوباره؟","ارزیابی مدت جلسات حذف می‌شود.","پاک کردن"){
+                    val editor=prefs.edit()
+                    Coach.options.forEach{editor.remove("tries"+it).remove("wins"+it)}
+                    editor.apply();coach()
+                }
+            })
         }
     }
     private fun garden(){
@@ -547,6 +586,7 @@ class MainActivity: Activity() {
             v.addView(label("برنامه‌های انتخاب‌شده در «قفل‌ها» هنگام ثبت ذخیره می‌شوند. هشدارها ممکن است در حالت صرفه‌جویی باتری دیر برسند.",13,soft))
             v.addView(button("آزمون یک دقیقه‌ای و بررسی باتری",night){diagnostics()})
             v.addView(button("＋  ثبت امتحان",mint){editExam()})
+            v.addView(button("مربی آفلاین",night){coach()})
             v.addView(button("مرور اشتباهات",night){cards()})
             v.addView(button("برنامه جبرانی • از همین لحظه",lilac){plan()})
             v.addView(button("انتخاب برنامه‌ها • "+selected.size,night){show(1)})

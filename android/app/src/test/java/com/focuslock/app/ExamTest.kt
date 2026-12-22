@@ -35,6 +35,12 @@ class ExamTest {
         assertFalse(StudyLink.allows(url,"https://example.org.other.org/lesson",true))
         assertFalse(StudyLink.allows(url,"file:///lesson"))
     }
+    @Test fun tailoredMinutes(){
+        assertNull(Coach.suggest(0,emptyMap(),emptyMap()))
+        assertEquals(7,Coach.suggest(7,emptyMap(),emptyMap()))
+        assertEquals(25,Coach.suggest(50,emptyMap(),emptyMap()))
+        assertEquals(15,Coach.suggest(50,mapOf(15 to 8),mapOf(15 to 8)))
+    }
     @Test fun alarms(){
         assertEquals(2,a.reminders().getValue(a.at-1800000L).size)
         assertEquals(a.at,Exams.next(listOf(a),a.at-1))

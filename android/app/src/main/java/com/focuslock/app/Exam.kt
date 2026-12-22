@@ -54,3 +54,14 @@ object StudyLink{
             (resource || (a.rawPath.orEmpty().ifEmpty{"/"}==b.rawPath.orEmpty().ifEmpty{"/"} && a.rawQuery==b.rawQuery))
     }.getOrDefault(false)
 }
+object Coach{
+    val options=listOf(15,25,40,50)
+    fun suggest(available:Int,wins:Map<Int,Int>,trials:Map<Int,Int>):Int?{
+        if(available<=0)return null
+        return options.filter{it<=available}.maxByOrNull{
+            val n=trials[it]?:0
+            val prior=if(it==25)0.65 else 0.55
+            ((wins[it]?:0)+prior*2)/(n+2)+0.12/kotlin.math.sqrt(n+1.0)
+        }?:available
+    }
+}
