@@ -47,16 +47,16 @@ class MainActivity: Activity() {
         gravity=Gravity.CENTER_VERTICAL
     }
     private fun label(t:String,n:Int=15,c:Int=Color.WHITE)=TextView(this).apply {
-        text=t; textSize=n.toFloat(); setTextColor(c); setPadding(dp(6),dp(7),dp(6),dp(7))
+        text=t; textSize=n.toFloat()+s.opt("textPlus"); setTextColor(c); setPadding(dp(6),dp(7),dp(6),dp(7))
         if(n>=18) typeface=Typeface.DEFAULT_BOLD
     }
     private fun button(t:String,c:Int=panel,click:()->Unit)=label(t,14,if(c==mint||c==lilac) night else Color.WHITE).apply {
-        gravity=Gravity.CENTER; background=RippleDrawable(ColorStateList.valueOf(0x33ffffff),shape(c,16),null); minimumHeight=dp(49)
+        gravity=Gravity.CENTER; background=RippleDrawable(ColorStateList.valueOf(0x33ffffff),shape(c,s.opt("round",16)),null); minimumHeight=dp(49)
         typeface=Typeface.DEFAULT_BOLD
         isFocusable=true
         setOnClickListener {
             if(s.opt("quiet")==0)performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            if(motion){scaleX=.95f;scaleY=.95f;animate().scaleX(1f).scaleY(1f).setDuration(140).start()}
+            if(motion){scaleX=.95f;scaleY=.95f;animate().scaleX(1f).scaleY(1f).setDuration(s.opt("speed",140).toLong()).start()}
             click()
         }
     }
@@ -92,7 +92,13 @@ class MainActivity: Activity() {
         col.addView(View(this).apply {background=shape(soft)},LinearLayout.LayoutParams(dp(42),dp(4)).apply {gravity=Gravity.CENTER_HORIZONTAL})
         val head=box(true);head.part(label(title,19));head.addView(button("  ×  ",night){d.dismiss()},dp(48),dp(48));col.addView(head)
         build(col,d)
-        d.setContentView(ScrollView(this).apply {addView(col)})
+        d.setContentView(ScrollView(this).apply {
+            addView(col)
+            setOnApplyWindowInsetsListener { view,insets->
+                view.setPadding(insets.systemWindowInsetLeft,insets.systemWindowInsetTop,insets.systemWindowInsetRight,insets.systemWindowInsetBottom)
+                insets
+            }
+        })
         d.setOnDismissListener {if(sheet===d)sheet=null}
         d.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT));setGravity(Gravity.BOTTOM)
@@ -101,7 +107,7 @@ class MainActivity: Activity() {
         }
         d.show()
         d.window?.setLayout(-1,-2)
-        if(motion){col.translationY=dp(180).toFloat();col.animate().translationY(0f).setDuration(270).start()}
+        if(motion){col.translationY=dp(180).toFloat();col.animate().translationY(0f).setDuration(s.opt("speed",270).toLong()).start()}
     }
     private fun confirm(title:String,msg:String,ok:String,action:()->Unit) {
         modal(title){v,d->
@@ -202,7 +208,7 @@ class MainActivity: Activity() {
         header.setPadding(dp(12),0,dp(12),0)
         header.addView(ImageView(this).apply { setImageResource(R.drawable.mark) },dp(58),dp(58))
         header.part(label("FocusLock",21).apply {gravity=Gravity.RIGHT})
-        header.addView(label(if(active)"●  در حال تمرکز" else "نسخه ۴٫۴",13,mint))
+        header.addView(label(if(active)"●  در حال تمرکز" else "نسخه ۴٫۵",13,mint))
         root.addView(header)
         body=box().apply {setPadding(dp(16),0,dp(16),dp(18))}
         val scroll=ScrollView(this);viewport=scroll
@@ -232,7 +238,7 @@ class MainActivity: Activity() {
         if(position>0)scroll.post {scroll.scrollTo(0,position)}
         if(!motion)return
         body.alpha=0.25f;body.translationY=dp(9).toFloat()
-        body.animate().translationY(0f).alpha(1f).setDuration(220).start()
+        body.animate().translationY(0f).alpha(1f).setDuration(s.opt("speed",220).toLong()).start()
     }
     private val exams by lazy { CalendarStore(this) }
     private fun date(ms:Long)=android.icu.text.SimpleDateFormat("yyyy/MM/dd  HH:mm",Locale("fa","IR","")).apply {
@@ -492,6 +498,13 @@ class MainActivity: Activity() {
     private fun home() {
         val examCard=button("محافظ امتحان",lilac){examHub()}
         put(examCard)
+        if(s.opt("shortcuts")==1){
+            val quick=box(true)
+            quick.part(button("مرور",panel){cards()})
+            quick.part(button("برنامه",panel){plan()})
+            quick.part(button("جزوه",panel){show(2)})
+            put(quick)
+        }
         var previousSecond=-1L
         val dial=Orbit(this,mint,lilac,motion)
         val clock=label("",29).apply { gravity=Gravity.CENTER;typeface=Typeface.MONOSPACE; textDirection=View.TEXT_DIRECTION_LTR }
@@ -780,6 +793,11 @@ class MainActivity: Activity() {
         put(label("استودیوی تمرکز",23))
         put(label(if(enabled())"●   سرویس متصل است" else "○   سرویس متصل نیست",15,if(enabled())mint else lilac))
         put(button("مجوزها و رفع مشکل دسترس‌پذیری"){permissions()})
+        put(label("نمایش و حرکت",17,mint))
+        put(button("اندازه متن   +"+s.opt("textPlus")){digits("افزایش اندازه متن",0,6){save("textPlus",it.toInt())}})
+        put(button("گردی دکمه‌ها   "+s.opt("round",16)){digits("شعاع گوشه‌ها",0,32){save("round",it.toInt())}})
+        put(button("مدت حرکت   "+s.opt("speed",220)+" میلی‌ثانیه"){digits("زمان انیمیشن",80,600){save("speed",it.toInt())}})
+        toggle("shortcuts","دسترسی سریع مطالعه در خانه")
         put(label("رنگ اصلی",16,soft))
         val palette=box(true)
         tones.forEachIndexed { i,c->
