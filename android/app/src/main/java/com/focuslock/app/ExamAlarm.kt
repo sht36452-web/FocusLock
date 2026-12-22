@@ -86,6 +86,7 @@ class CalendarStore(val c:Context){
                 .setStyle(Notification.BigTextStyle().bigText(text)).setContentIntent(open)
                 .setVisibility(Notification.VISIBILITY_SECRET).setAutoCancel(true)
             MotionNotice.decorate(c,"study","یادآور امتحان",text,b)
+            b.addAction(MotionNotice.action(c,"exam","امتحان‌ها"))
             nm.notify(412,b.build())
         }.isSuccess
     }
@@ -96,7 +97,7 @@ class CalendarStore(val c:Context){
         val old=prefs.getLong("next",0)
         if(deliver && old>0 && old<=now && all.none{now>=it.at && now<it.end}){
             val lines=all.filter{now<it.at}.mapNotNull{e->
-                e.reminders().filterKeys{it in old..now}.maxByOrNull{it.key}?.let{e.name+" • "+it.value.joinToString("، ")}
+                ExamDay.notices(prefs,e,old,now)
             }
             if(lines.isNotEmpty())alert((if(prefs.getBoolean("privateAlerts",false))"زمان بررسی برنامه امتحان" else lines.joinToString("\n"))+if(FocusAccessibilityService.connected)"" else "\nسرویس تمرکز قطع است")
         }

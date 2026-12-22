@@ -13,6 +13,21 @@ import android.app.Dialog
 @Config(sdk=[35])
 @LooperMode(LooperMode.Mode.PAUSED)
 class CardScreenTest {
+    @Test fun examDayAndSleep(){
+        val clock=java.util.Calendar.getInstance()
+        clock.set(11,22);clock.set(12,40)
+        assertEquals(20,ExamDay.budget(clock,120,1380,420))
+        clock.set(11,1)
+        assertEquals(0,ExamDay.budget(clock,90,1380,420))
+        clock.set(11,9)
+        assertEquals(90,ExamDay.budget(clock,90,1380,420))
+        val db=CalendarStore(org.robolectric.RuntimeEnvironment.getApplication())
+        val t=System.currentTimeMillis()
+        val e=Exam("demo","درس",t+1800000,60,8,30,setOf("social"))
+        assertTrue(ExamDay.notices(db.prefs,e,t,t)!!.contains("کارت ورود"))
+        db.prefs.edit().putBoolean("demoarrived",true).apply()
+        assertNull(ExamDay.notices(db.prefs,e,t,t))
+    }
     @Test fun backupRoundTrip(){
         val c=org.robolectric.RuntimeEnvironment.getApplication()
         val p=CalendarStore(c).prefs

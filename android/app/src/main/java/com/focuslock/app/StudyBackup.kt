@@ -52,6 +52,9 @@ object StudyBackup {
         db.records().filterNot{it.id.startsWith("test")}.forEach{
             events.put(JSONObject().put("id",it.id).put("name",it.name).put("at",it.at)
                 .put("duration",it.duration).put("before",it.before).put("trip",it.trip)
+                .put("points",JSONArray((0..2).map{n->p.getString(it.id+"point"+n,"")}))
+                .put("online",p.getBoolean(it.id+"online",false)).put("where",p.getString(it.id+"where",""))
+                .put("support",p.getString(it.id+"support",""))
                 .put("alerts",JSONArray(it.alerts.toList())).put("topic",p.getString("topic"+it.id,""))
                 .put("need",p.getInt("need"+it.id,60)).put("diff",p.getInt("diff"+it.id,3)))
         }
@@ -103,6 +106,8 @@ object StudyBackup {
                 val e=Exam(id,o.getString("name"),o.getLong("at"),o.getInt("duration"),o.getInt("before"),o.getInt("trip"),emptySet(),alerts,true)
                 require(e.duration in 1..720 && e.trip in 0..300 && e.before in 1..168 && e.at in 0..4102444800000L)
                 events.add(e)
+                for(k in 0..2)edit.putString(id+"point"+k,o.optJSONArray("points")?.optString(k,"").orEmpty())
+                edit.putBoolean(id+"online",o.optBoolean("online",false)).putString(id+"where",o.optString("where","")).putString(id+"support",o.optString("support",""))
                 edit.putInt("need"+id,o.getInt("need").coerceIn(0,9999)).putInt("diff"+id,o.getInt("diff").coerceIn(1,5))
                     .putString("topic"+id,o.getString("topic"))
                 n++

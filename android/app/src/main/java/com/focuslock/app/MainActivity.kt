@@ -335,7 +335,32 @@ class MainActivity: Activity() {
                 val k="topic"+e.id
                 v.addView(field("فصل‌ها و صفحات باقی‌مانده",p.getString(k,"").orEmpty()){p.edit().putString(k,it).apply()})
             }
-            val blocks=Planner.blocks(work,now,free)
+            val bed=p.getInt("sleepAt",1380)
+            val wake=p.getInt("wakeAt",420)
+            val sleep=p.getBoolean("sleep",false)
+            fun clock(t:Int)=String.format(Locale.US,"%02d:%02d",t/60,t%60)
+            v.addView(button(if(sleep)"حفظ ساعت خواب • روشن" else "حفظ ساعت خواب • خاموش",night){
+                p.edit().putBoolean("sleep",!sleep).apply();plan()
+            })
+            fun choose(k:String,title:String,t:Int,other:Int){
+                v.addView(button(title+"  "+clock(t),night){
+                    digits("ساعت",0,23){hr->digits("دقیقه",0,59){m->
+                        val n=hr.toInt()*60+m.toInt()
+                        if(n==other)note("زمان خواب و بیداری یکسان نباشند") else p.edit().putInt(k,n).apply()
+                        plan()
+                    }}
+                })
+            }
+            if(sleep){
+                choose("sleepAt","خواب",bed,wake)
+                choose("wakeAt","بیداری",wake,bed)
+            }
+            val available=if(sleep)ExamDay.budget(java.util.Calendar.getInstance(),free,bed,wake) else free
+            if(available<free)v.addView(label("برای حفظ زمان خواب، ظرفیت به "+available+" دقیقه کاهش یافت.",14,lilac))
+            if(work.size>1)work.sortedBy{it.exam.at}.zipWithNext().forEach{(one,two)->
+                if(one.exam.end>two.exam.at-two.exam.trip*60000L)v.addView(label("تداخل آزمون یا مسیر • "+one.exam.name+" و "+two.exam.name,15,lilac))
+            }
+            val blocks=Planner.blocks(work,now,available)
             val shortage=work.sumOf{it.minutes}-blocks.sumOf{it.minutes}
             v.addView(label("زمان‌بندی پیشنهادی • "+blocks.sumOf{it.minutes}+" دقیقه",17,mint))
             if(shortage>0)v.addView(label("خارج از ظرفیت فعلی • "+shortage+" دقیقه",15,lilac))
@@ -373,7 +398,51 @@ class MainActivity: Activity() {
                 })
                 v.addView(label("مرورگر و پیامک لازم را پیش از شروع از فهرست قفل خارج کن.",13,soft))
             }
-            val tasks=if(online)listOf("ورود و رمز یک‌بارمصرف","اینترنت و شارژ","روش جایگزین ورود") else listOf("کارت ورود","خودکار و وسایل","مسیر و ساعت حرکت")
+            val tasks=ExamDay.tasks(online)
+            val leave=e.at-e.trip*60000L
+            v.addView(label("حرکت یا ورود • "+date(leave),16,mint))
+            val countdown=label("",15,lilac)
+            v.addView(countdown)
+            countdown.post(object:Runnable{
+                override fun run(){
+                    if(!countdown.isAttachedToWindow)return
+                    val now=System.currentTimeMillis()
+                    countdown.text=when{
+                        now<leave->"تا حرکت  "+time(leave-now)
+                        now<e.at->"تا شروع  "+time(e.at-now)
+                        now<e.end->"تا پایان  "+time(e.end-now)
+                        else->"آزمون تمام شده"
+                    }
+                    if(now<e.end)countdown.postDelayed(this,1000)
+                }
+            })
+            if(!online)v.addView(button("کپی نشانی محل آزمون",night){
+                val address=prefs.getString(k,"").orEmpty()
+                if(address.isBlank())note("نشانی را بنویس")
+                else{
+                    getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Exam",address))
+                    note("نشانی کپی شد")
+                }
+            })
+            if(online){
+                val support=e.id+"support"
+                v.addView(field("شماره پشتیبانی آزمون",prefs.getString(support,"").orEmpty()){prefs.edit().putString(support,it.trim()).apply()})
+                v.addView(button("باز کردن شماره پشتیبانی در تلفن",night){
+                    val number=prefs.getString(support,"").orEmpty().filter{it.isDigit()||it=='+'}
+                    if(number.isNotEmpty())runCatching{startActivity(Intent(Intent.ACTION_DIAL,Uri.fromParts("tel",number,null)))}.onFailure{note("شماره‌گیر پیدا نشد")}
+                    else note("شماره پشتیبانی را وارد کن")
+                })
+            }
+            val battery=getSystemService(BatteryManager::class.java)?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)?:-1
+            if(battery in 0..100)v.addView(label("باتری "+battery+"٪ • فضای آزاد "+filesDir.usableSpace/1048576+" مگابایت",14,if(battery<20)lilac else soft))
+            val missing=ExamDay.missing(prefs,e.id)
+            v.addView(label(if(missing.isEmpty())"چک‌لیست کامل است" else "مانده • "+missing.joinToString("، "),14,mint))
+            if(System.currentTimeMillis() in (e.at-86400000L) until e.at)item("arrived",if(online)"وارد شدم • توقف هشدارهای بعد از زمان ورود" else "رسیدم • توقف هشدارهای بعد از زمان حرکت")
+            v.addView(label("سه نکته مرور آخر",16,mint))
+            repeat(3){n->
+                val key=e.id+"point"+n
+                v.addView(field("نکته "+(n+1),prefs.getString(key,"").orEmpty()){prefs.edit().putString(key,it).apply()})
+            }
             tasks.forEachIndexed{i,t->item("task"+online+i,t)}
             item("doc","جزوه را آفلاین باز کردم")
             item("review","اشتباهاتم را مرور کردم")
@@ -1081,6 +1150,11 @@ class MainActivity: Activity() {
                 }
                 c.addView(label(e.name+"  •  "+when{live->"بازه فعال";now>=e.end->"تمام شده";else->"پیش رو"},17,mint))
                 c.addView(label(date(e.at)+"  •  "+e.duration+" دقیقه"))
+                if(now<e.at){
+                    val left=e.at-now
+                    val missing=ExamDay.missing(exams.prefs,e.id).size
+                    c.addView(label("تا آزمون "+time(left)+" • "+missing+" مورد چک‌لیست مانده",14,soft))
+                }
                 c.addView(label("محدودیت از "+date(e.from)+" تا "+date(e.end),13,soft))
                 c.addView(label(e.apps.joinToString("، "){apps[it]?:it},13))
                 c.addView(label("تلاش ورود  "+exams.prefs.getInt("hits_"+e.id,0),13,soft))
@@ -1144,6 +1218,7 @@ class MainActivity: Activity() {
                         chosen.isEmpty()->note("اول از قفل‌ها برنامه انتخاب کن")
                         old!=null && !old.paused && now>=old.from->note("زمان ویرایش تمام شده")
                         else->confirm("ثبت "+e.name+"؟","آزمون "+date(e.at)+"\nمحدودیت از "+date(e.from)+" تا "+date(e.end)+"\n"+chosen.joinToString("، "){apps[it]?:it}+"\nمجوز عادی جلسه این محدودیت را لغو نمی‌کند. برنامه‌های ضروری را بررسی کن."+if(enabled())"" else "\nهشدار • سرویس خاموش است","ثبت"){
+                            exams.prefs.edit().remove(e.id+"arrived").apply()
                             exams.save(exams.records().filterNot{it.id==e.id}+e)
                             examHub()
                         }
@@ -1534,7 +1609,7 @@ class MainActivity: Activity() {
     private var transferring=false
     private fun backupMenu(){
         modal("انتقال داده‌های درسی"){v,_->
-            v.addView(label("فصل‌ها، کارت‌ها، سابقه مرور هر کارت، برنامه امتحان و یادداشت‌های «برای بعد» در فایل رمزگذاری می‌شوند. PDF، رمز همراه، برنامه‌های مسدود، مجوزها، آمار کلی و جلسه فعال منتقل نمی‌شوند.",14))
+            v.addView(label("فصل‌ها، کارت‌ها، سابقه مرور هر کارت، زمان، نشانی، شماره پشتیبانی و نکات امتحان و یادداشت‌های «برای بعد» در فایل رمزگذاری می‌شوند. PDF، رمز همراه، برنامه‌های مسدود، مجوزها، آمار کلی و جلسه فعال منتقل نمی‌شوند.",14))
             v.addView(label("رمز را جداگانه نگه دار. اطلاعات هم‌شناسه در مقصد تغییر نمی‌کنند. امتحان واردشده غیرفعال است تا دوباره زمان و قفل‌هایش را تأیید کنی.",14,soft))
             fun pick(write:Boolean){
                 if(transferring){note("انتقال در حال انجام است");return}
