@@ -32,7 +32,7 @@ class SocialMeter(val c:Context,val block:(String)->Unit){
             val k=Social.key(active,session.day())
             val used=p.getLong(k,0)/1000
             val limit=p.getInt("mins_"+active,0)
-            if(Social.reached(used,limit)){
+            if(Social.reached(used,limit) || Social.inWindow(p,active)){
                 val pkg=active;stop();block(pkg);return
             }
             if(limit>1 && limit*60-used in 1L..60L && !p.getBoolean("warn_"+k,false)){
@@ -51,10 +51,19 @@ class SocialMeter(val c:Context,val block:(String)->Unit){
         if(pkg==active && active.isNotEmpty())return false
         stop()
         if(pkg !in Social.apps || !p.getBoolean("meter",false) || !awake())return false
-        val k=Social.key(pkg,session.day())
+        val day=session.day()
+        if(p.getString("cleaned","")!=day){
+            val cutoff=session.day(-29)
+            val edit=p.edit()
+            p.all.keys.forEach{
+                val stamp=it.removePrefix("opens_").removePrefix("warn_").substringBefore("_")
+                if(stamp.length==8 && stamp.all{ch->ch.isDigit()} && stamp<cutoff)edit.remove(it)
+            }
+            edit.putString("cleaned",day).apply()
+        }
+        val k=Social.key(pkg,day)
         val opens=p.getInt("opens_"+k,0)
-        val cap=p.getInt("cap_"+pkg,0)
-        if(Social.reached(p.getLong(k,0)/1000,p.getInt("mins_"+pkg,0)) || cap>0 && opens>=cap){
+        if(Social.denied(c,pkg,session.day())){
             block(pkg);return true
         }
         active=pkg

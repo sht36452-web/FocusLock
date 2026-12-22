@@ -462,7 +462,8 @@ class MainActivity: Activity() {
                     v.addView(button("ادامه "+apps[pkg]+" • "+time(left),mint){runCatching{startActivity(launch)}})
                     v.addView(button("اتمام مجوز",night){exams.closePass();studyExam(e)})
                 }else if(used<2)v.addView(button(apps[pkg]?:pkg,night){
-                    if(!enabled() || s.left()>0 && pkg in s.set("session_blocked"))note("سرویس خاموش است یا جلسه عادی هم این برنامه را بسته است")
+                    if(Social.denied(this,pkg,s.day()))note("بودجه یا ساعت ممنوع شبکه فعال است")
+                    else if(!enabled() || s.left()>0 && pkg in s.set("session_blocked"))note("سرویس خاموش است یا جلسه عادی هم این برنامه را بسته است")
                     else digits("چند دقیقه؟ کل برنامه باز می‌شود",1,5){
                         if(exams.grant(e,pkg,it.toInt()))runCatching{startActivity(launch)}.onFailure{exams.closePass();note("اجرا نشد")}
                         else note("زمان یا سهمیه تمام شده یا محدودیت هم‌زمان وجود دارد")
@@ -693,6 +694,18 @@ class MainActivity: Activity() {
             v.addView(button("لینک‌های درسی و دسترسی کوتاه",mint){socialLinks()})
             v.addView(button("بودجه و مصرف هر برنامه",lilac){socialBudget()})
             v.addView(label("قفل کامل همیشه اولویت دارد. برای مثال، اگر اینستاگرام در قفل‌ها باشد، تا دریافت مجوز درسی کل آن بسته است.",14,soft))
+            v.addView(button("تمرکز فوری فقط روی شبکه‌ها",mint){
+                val social=Social.apps.keys.intersect(apps.keys)
+                if(!enabled() || socialLocked() || social.isEmpty())note("سرویس اصلی، فهرست شبکه‌ها یا جلسه فعال را بررسی کن")
+                else digits("چند دقیقه؟",1,720){m->
+                    confirm("تمرکز روی شبکه‌ها",social.joinToString("، "){Social.apps[it].orEmpty()}+"\nروش خروج "+modeName()+" • "+m+" دقیقه","شروع"){
+                        if(enabled() && !socialLocked()){
+                            s.start(m.toInt(),"تمرکز بدون شبکه‌ها",social,limit,keepList=true)
+                            show(0)
+                        }
+                    }
+                }
+            })
             v.addView(button("انتخاب یکجای شبکه‌ها برای قفل کامل",night){
                 if(socialLocked())note("بازه فعال است")
                 else{
@@ -732,6 +745,45 @@ class MainActivity: Activity() {
             })
         }
     }
+    private fun socialWindow(pkg:String){
+        val p=Social.prefs(this)
+        val days=p.getStringSet("days_"+pkg,(1..7).map{it.toString()}.toSet()).orEmpty().toMutableSet()
+        var start=p.getInt("from_"+pkg,1320)
+        var end=p.getInt("to_"+pkg,420)
+        fun fmt(m:Int)=String.format(Locale.US,"%02d:%02d",m/60,m%60)
+        fun draw(){
+            modal("ساعت ممنوع • "+Social.apps[pkg]){v,_->
+                v.addView(label("روز شروع بازه را انتخاب کن. اگر پایان زودتر باشد محدودیت تا صبح روز بعد ادامه دارد. این قانون به ثبت مصرف و سرویس اصلی نیاز دارد.",14,soft))
+                val row=box(true)
+                listOf("ش","ی","د","س","چ","پ","ج").forEachIndexed{i,t->
+                    val id=if(i==0)"7" else i.toString()
+                    row.part(button(t,if(id in days)mint else night){if(!days.remove(id))days.add(id);draw()})
+                }
+                v.addView(row)
+                fun timeButton(label:String,value:Int,update:(Int)->Unit){
+                    v.addView(button(label+"  "+fmt(value),night){
+                        digits("ساعت",0,23){hr->digits("دقیقه",0,59){m->update(hr.toInt()*60+m.toInt());draw()}}
+                    })
+                }
+                timeButton("از",start){start=it}
+                timeButton("تا",end){end=it}
+                v.addView(button("شب تا صبح • ۲۲ تا ۷",night){start=1320;end=420;draw()})
+                v.addView(button("بعد از مدرسه • ۱۵ تا ۱۹",night){start=900;end=1140;draw()})
+                v.addView(button("ثبت و فعال‌سازی",mint){
+                    if(socialLocked()||start==end||days.isEmpty())note("روزها، ساعت‌ها و وضعیت جلسه را بررسی کن")
+                    else{
+                        p.edit().putStringSet("days_"+pkg,days.toSet()).putInt("from_"+pkg,start)
+                            .putInt("to_"+pkg,end).putBoolean("quiet_"+pkg,true).putBoolean("meter",true).apply()
+                        socialBudget()
+                    }
+                })
+                v.addView(button("خاموش کردن بازه",night){
+                    if(!socialLocked()){p.edit().putBoolean("quiet_"+pkg,false).apply();socialBudget()}
+                })
+            }
+        }
+        draw()
+    }
     private fun socialBudget(){
         modal("بودجه روزانه"){v,_->
             val p=Social.prefs(this)
@@ -746,6 +798,7 @@ class MainActivity: Activity() {
                 p.edit().putBoolean("switch",!sw).apply();socialBudget()
             })
             val day=s.day()
+            v.addView(label("تنظیم سقف یا ساعت ممنوع، ثبت محلی مصرف شبکه‌ها را فعال می‌کند. فقط آمار روزانه ۳۰ روز اخیر نگه داشته می‌شود.",13,soft))
             val list=Social.apps.keys.filter{it in apps}.sortedByDescending{p.getLong(Social.key(it,day),0)}
             if(list.isEmpty())v.addView(label("هیچ برنامه پشتیبانی‌شده در فهرست پیدا نشد"))
             var today=0L
@@ -765,18 +818,28 @@ class MainActivity: Activity() {
                     box.addView(button(title+"  •  "+if(old==0)"نامحدود" else old.toString(),night){
                         if(socialLocked())note("بعد از بازه تمرکز تغییر بده")
                         else digits(title,0,max){
-                            if(!socialLocked())p.edit().putInt(k+pkg,it.toInt()).remove("warn_"+key).apply()
+                            if(!socialLocked())p.edit().putInt(k+pkg,it.toInt()).putBoolean("meter",true).remove("warn_"+key).apply()
                             socialBudget()
                         }
                     })
                 }
                 setting("mins_","سقف دقیقه در روز",1440)
                 setting("cap_","سقف تعداد ورود",999)
+                val hasRule=p.getBoolean("quiet_"+pkg,false)
+                box.addView(button("ساعت ممنوع • "+if(hasRule)"فعال" else "خاموش",night){
+                    if(!socialLocked())socialWindow(pkg)else note("بعد از تمرکز قابل ویرایش است")
+                })
                 if(!socialLocked())box.addView(button("قانون پیشنهادی • ۲۰ دقیقه و ۵ ورود",night){
-                    if(!socialLocked())p.edit().putInt("mins_"+pkg,20).putInt("cap_"+pkg,5).apply()
+                    if(!socialLocked())p.edit().putInt("mins_"+pkg,20).putInt("cap_"+pkg,5).putBoolean("meter",true).apply()
                     socialBudget()
                 })
                 v.addView(box)
+            }
+            val prev=(7..13).map{s.day(-it)}
+            val prior=list.sumOf{pkg->prev.sumOf{p.getLong(Social.key(pkg,it),0)}}
+            if(prior>0){
+                val delta=(week-prior)/60000
+                v.addView(label("تغییر نسبت به هفت روز قبل • "+delta+" دقیقه",15,lilac))
             }
             v.addView(label("جمع امروز "+today/60000+" دقیقه • هفته اخیر "+week/60000+" دقیقه",16,mint))
             if(!socialLocked())v.addView(button("پاک کردن سابقه مصرف و شمارنده‌ها",night){
@@ -825,6 +888,7 @@ class MainActivity: Activity() {
     }
     private fun launchLesson(target:String,url:String){
         val pkg=if(target==Social.TG && target !in apps && "org.telegram.messenger.web" in apps)"org.telegram.messenger.web" else target
+        if(Social.denied(this,pkg,s.day())){note("محدودیت روزانه یا ساعت ممنوع فعال است. سهمیه درسی مصرف نشد.");return}
         val launch=Intent(Intent.ACTION_VIEW,Uri.parse(url)).setPackage(pkg)
         if(pkg !in apps || launch.resolveActivity(packageManager)==null){note("برنامه سازگار با لینک پیدا نشد");return}
         fun openLink(){runCatching{startActivity(launch)}.onFailure{note("باز کردن لینک ممکن نشد")}}
@@ -1614,6 +1678,7 @@ class MainActivity: Activity() {
     private fun open(pkg:String,name:String) {
         if(!enabled()){note("سرویس تمرکز را فعال کن");show(0);return}
         val launch=packageManager.getLaunchIntentForPackage(pkg) ?: return note("امکان اجرا وجود ندارد")
+        if(Social.denied(this,pkg,s.day())){note("قانون شبکه اجتماعی فعال است");return}
         fun go(){runCatching {startActivity(launch)}.onFailure {note("برنامه اجرا نشد")}}
         if(s.str("pass")==pkg && s.passLeft()>0){go();return}
         if(s.waitTime()>0){note(passStatus());return}

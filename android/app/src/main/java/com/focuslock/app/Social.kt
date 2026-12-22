@@ -38,6 +38,26 @@ object Social {
             else->null
         }
     }
+    fun quiet(day:Int,minute:Int,start:Int,end:Int,days:Set<String>):Boolean{
+        if(start !in 0..1439||end !in 0..1439||start==end)return false
+        if(start<end)return day.toString() in days && minute in start until end
+        val prev=if(day==1)7 else day-1
+        return minute>=start && day.toString() in days || minute<end && prev.toString() in days
+    }
+    fun inWindow(p:android.content.SharedPreferences,pkg:String):Boolean{
+        if(!p.getBoolean("quiet_"+pkg,false))return false
+        val cal=java.util.Calendar.getInstance()
+        return quiet(cal.get(7),cal.get(11)*60+cal.get(12),p.getInt("from_"+pkg,1320),p.getInt("to_"+pkg,420),
+            p.getStringSet("days_"+pkg,(1..7).map{it.toString()}.toSet()).orEmpty())
+    }
+    fun denied(c:Context,pkg:String,day:String):Boolean{
+        val p=prefs(c)
+        if(!p.getBoolean("meter",false)||pkg !in apps)return false
+        val k=key(pkg,day)
+        val cap=p.getInt("cap_"+pkg,0)
+        return inWindow(p,pkg)||reached(p.getLong(k,0)/1000,p.getInt("mins_"+pkg,0))||
+            cap>0 && p.getInt("opens_"+k,0)>=cap
+    }
     fun reached(seconds:Long,minutes:Int)=minutes>0 && seconds>=minutes*60L
     fun destination(url:String):Pair<String,String>?=runCatching{
         val link=URI(url.trim())

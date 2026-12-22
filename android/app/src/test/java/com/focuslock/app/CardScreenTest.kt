@@ -13,6 +13,15 @@ import android.app.Dialog
 @Config(sdk=[35])
 @LooperMode(LooperMode.Mode.PAUSED)
 class CardScreenTest {
+    @Test fun midnightAndWeekBoundary(){
+        val saturday=setOf("7")
+        assertTrue(Social.quiet(7,1320,1320,420,saturday))
+        assertTrue(Social.quiet(1,419,1320,420,saturday))
+        assertFalse(Social.quiet(1,420,1320,420,saturday))
+        assertFalse(Social.quiet(7,400,1320,420,saturday))
+        assertTrue(Social.quiet(7,900,900,1140,saturday))
+        assertFalse(Social.quiet(7,1140,900,1140,saturday))
+    }
     @Test fun socialRules(){
         val ig=Social.IG;val yt=Social.YT
         assertNull(Social.section(ig,ig+":id/clips_tab",false))

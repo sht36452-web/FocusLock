@@ -15,8 +15,10 @@ class FocusAccessibilityService : AccessibilityService() {
             foreground=""
             performGlobalAction(GLOBAL_ACTION_HOME)
             if(!Signals.muted(this)){
-                MotionNotice.play(this,"block","سقف روزانه تمام شد","فردا دوباره فرصت داری")
-                Signals.send(this,"block","سقف روزانه تمام شد","زمان یا تعداد ورود امروز تمام شده است")
+                val reason=if(Social.inWindow(Social.prefs(this),pkg))"زمان ممنوع این شبکه" else "پایان سهمیه روزانه"
+                val detail=Social.apps[pkg].orEmpty()+" • بررسی قانون در بخش شبکه‌ها"
+                MotionNotice.play(this,"block",reason,detail)
+                Signals.send(this,"block",reason,detail)
             }
         }
     }}

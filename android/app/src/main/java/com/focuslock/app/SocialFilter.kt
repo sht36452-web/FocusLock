@@ -50,12 +50,12 @@ class SocialFilter:AccessibilityService(){
             while(queue.isNotEmpty() && remaining-->0){
                 val node=queue.removeFirst()
                 try{
-                    if(!node.isVisibleToUser)continue
+                    if(node!==root && !node.isVisibleToUser)continue
                     val key=Social.section(seen,node.viewIdResourceName.orEmpty(),node.isSelected)
                     if(key!=null && prefs.getBoolean(key,key=="reels"||key=="shorts")){
                         match=key;break
                     }
-                    if(!node.isEditable && !node.isPassword){
+                    if(!node.isEditable && !node.isPassword && node.viewIdResourceName?.contains("direct_thread")!=true){
                         for(i in 0 until minOf(node.childCount,36)){
                             if(queue.size>=210)break
                             node.getChild(i)?.let{queue.addLast(it)}

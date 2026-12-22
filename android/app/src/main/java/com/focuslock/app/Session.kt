@@ -42,14 +42,14 @@ class Session(val ctx: Context) {
         }
         return 0L
     }
-    fun start(minutes:Int,goal:String,blocked:Set<String>,limit:Int,scheduled:Boolean=false) {
+    fun start(minutes:Int,goal:String,blocked:Set<String>,limit:Int,scheduled:Boolean=false,keepList:Boolean=false) {
         if(left()>0 || blocked.isEmpty()) return
         val wall=System.currentTimeMillis()
         val length=minutes*Rules.MIN
         p.edit().putLong("wall",wall).putLong("tick",SystemClock.elapsedRealtime())
             .putInt("boot",boot).putLong("length",length).putLong("end",wall+length)
             .remove("exit").remove("pinWait").putBoolean("active",true).putString("goal",goal).putInt("limit",limit)
-            .putStringSet("blocked",if(scheduled)set("blocked") else blocked.toSet()).putStringSet("session_blocked",blocked.toSet())
+            .putStringSet("blocked",if(scheduled||keepList)set("blocked") else blocked.toSet()).putStringSet("session_blocked",blocked.toSet())
             .remove("pass").remove("until").putLong("tries",0).apply()
         Signals.prefs(ctx).edit().putBoolean("pause",false).putBoolean("half",false).remove("blockedAt").remove("regular").apply()
         Signals.send(ctx,"study",if(scheduled)"جلسه هفتگی شروع شد" else "شروع تمرکز","مدت جلسه • "+minutes+" دقیقه")
