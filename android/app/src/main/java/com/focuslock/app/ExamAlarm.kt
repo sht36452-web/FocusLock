@@ -50,6 +50,13 @@ class CalendarStore(val c:Context){
             .putInt("used"+e.id,count+1).apply()
         return true
     }
+    fun remove(e:Exam){
+        val edit=prefs.edit()
+        prefs.all.keys.filter{it.contains(e.id)}.forEach{edit.remove(it)}
+        edit.apply()
+        if(prefs.getString("examPass","")==e.id)closePass()
+        save(all().filterNot{it.id==e.id})
+    }
     fun save(items:List<Exam>){
         val a=JSONArray()
         items.forEach{a.put(JSONObject().put("id",it.id).put("n",it.name).put("a",it.at).put("d",it.duration)

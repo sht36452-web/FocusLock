@@ -2,6 +2,7 @@ package com.focuslock.app
 
 import android.app.*
 import android.content.*
+import android.content.ClipboardManager
 import android.graphics.*
 import android.graphics.drawable.GradientDrawable
 import android.os.*
@@ -634,6 +635,7 @@ class MainActivity: Activity() {
             v.addView(button("بازگشت"){examHub()})
         }
     }
+    private fun allowsPrivacyReset()=exams.all().none{it.live(System.currentTimeMillis())}
     private fun examHub(){
         modal("محافظ امتحان"){v,d->
             val now=System.currentTimeMillis()
@@ -650,6 +652,15 @@ class MainActivity: Activity() {
             v.addView(label("برنامه‌های انتخاب‌شده در «قفل‌ها» هنگام ثبت ذخیره می‌شوند. هشدارها ممکن است در حالت صرفه‌جویی باتری دیر برسند.",13,soft))
             v.addView(button("آزمون یک دقیقه‌ای و بررسی باتری",night){diagnostics()})
             v.addView(button("＋  ثبت امتحان",mint){editExam()})
+            if(allowsPrivacyReset())v.addView(button("پاک کردن داده‌های بخش امتحانات",night){
+                confirm("پاک کردن همه داده‌های امتحان؟","امتحان‌ها، کارت‌ها، آدرس‌ها، ارزیابی مربی و تنظیمات باغ پاک می‌شوند. فایل‌های PDF و آمار جلسات عادی حفظ می‌شوند.","حذف همه"){
+                    if(allowsPrivacyReset()){
+                        exams.prefs.edit().clear().apply()
+                        exams.save(emptyList())
+                        show(0)
+                    }
+                }
+            })
             v.addView(button("مربی آفلاین",night){coach()})
             v.addView(button("مرور اشتباهات",night){cards()})
             v.addView(button("برنامه جبرانی • از همین لحظه",lilac){plan()})
@@ -669,7 +680,7 @@ class MainActivity: Activity() {
                 if(now<e.from)c.addView(button("ویرایش زمان و درس",night){editExam(e)})
                 c.addView(button(if(live)"خروج ضروری از این محدودیت" else "حذف امتحان",night){
                     confirm("حذف "+e.name+"؟","هشدارها و محدودیت همین امتحان حذف می‌شوند. جلسه‌های دیگر ادامه دارند.","تأیید حذف"){
-                        exams.save(exams.all().filterNot{it.id==e.id});examHub()
+                        exams.remove(e);examHub()
                     }
                 })
                 v.addView(c)
