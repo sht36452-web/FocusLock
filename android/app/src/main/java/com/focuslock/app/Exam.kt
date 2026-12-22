@@ -44,3 +44,13 @@ object Planner{
         return out
     }
 }
+
+object StudyLink{
+    fun allows(origin:String,target:String,resource:Boolean=false)=runCatching{
+        val a=java.net.URI(origin)
+        val b=java.net.URI(target)
+        a.scheme=="https" && b.scheme=="https" && a.host!=null && a.host.equals(b.host,true)
+            && a.userInfo==null && b.userInfo==null && a.port==b.port &&
+            (resource || (a.rawPath.orEmpty().ifEmpty{"/"}==b.rawPath.orEmpty().ifEmpty{"/"} && a.rawQuery==b.rawQuery))
+    }.getOrDefault(false)
+}

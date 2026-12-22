@@ -28,6 +28,13 @@ class ExamTest {
         assertTrue(items.drop(1).all{it.start>=a.end})
         assertTrue(Planner.blocks(listOf(Work(a,0,1)),a.from,60).isEmpty())
     }
+    @Test fun pageScope(){
+        val url="https://example.org/lesson"
+        assertTrue(StudyLink.allows(url,url+"#notes"))
+        assertFalse(StudyLink.allows(url,url+"2"))
+        assertFalse(StudyLink.allows(url,"https://example.org.other.org/lesson",true))
+        assertFalse(StudyLink.allows(url,"file:///lesson"))
+    }
     @Test fun alarms(){
         assertEquals(2,a.reminders().getValue(a.at-1800000L).size)
         assertEquals(a.at,Exams.next(listOf(a),a.at-1))

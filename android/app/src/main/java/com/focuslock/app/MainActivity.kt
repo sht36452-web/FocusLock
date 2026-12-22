@@ -208,7 +208,7 @@ class MainActivity: Activity() {
         header.setPadding(dp(12),0,dp(12),0)
         header.addView(ImageView(this).apply { setImageResource(R.drawable.mark) },dp(58),dp(58))
         header.part(label("FocusLock",21).apply {gravity=Gravity.RIGHT})
-        header.addView(label(if(active)"●  در حال تمرکز" else "نسخه ۵٫۰",13,mint))
+        header.addView(label(if(active)"●  در حال تمرکز" else "نسخه ۵٫۱",13,mint))
         root.addView(header)
         body=box().apply {setPadding(dp(16),0,dp(16),dp(18))}
         val scroll=ScrollView(this);viewport=scroll
@@ -329,6 +329,26 @@ class MainActivity: Activity() {
                         else note("زمان یا سهمیه تمام شده یا محدودیت هم‌زمان وجود دارد")
                     }
                 })
+            }
+        }
+    }
+    private fun links(){
+        modal("صفحه‌خوان محدود"){v,_->
+            val urls=exams.prefs.getStringSet("pages",emptySet()).orEmpty().toSet()
+            val fixed=active || exams.all().any{it.live(System.currentTimeMillis())}
+            v.addView(label("پیش از شروع، لینک دقیق صفحه متنی را ثبت کن. فقط همان صفحه و منابع همان میزبان درخواست می‌شوند. هنگام باز کردن، سایت به اینترنت وصل می‌شود. ورود، ویدیو و سایت‌های نیازمند اسکریپت پشتیبانی نمی‌شوند.",14,soft))
+            if(!fixed){
+                var url=""
+                v.addView(field("https://…",""){url=it.trim()})
+                v.addView(button("ثبت نشانی",mint){
+                    if(!StudyLink.allows(url,url))note("یک لینک معتبر https وارد کن")
+                    else if(s.left()>0 || exams.all().any{it.live(System.currentTimeMillis())})note("بازه فعال است")
+                    else{exams.prefs.edit().putStringSet("pages",urls+url).apply();links()}
+                })
+            }
+            urls.forEach{url->
+                v.addView(button(url,night){startActivity(Intent(this,StudyWeb::class.java).putExtra("link",url))})
+                if(!fixed)v.addView(button("حذف"){exams.prefs.edit().putStringSet("pages",urls-url).apply();links()})
             }
         }
     }
@@ -595,6 +615,7 @@ class MainActivity: Activity() {
     private fun catalog(study:Boolean) {
         put(label(if(study)"منابع درسی" else "برنامه‌های مزاحم",22))
         if(study) {
+            put(button("صفحات درسی ذخیره‌شده",lilac){links()})
             put(button("فلش‌کارت و دفتر اشتباهات",mint){cards()})
             library()
             if(s.opt("closed")==1){put(label("دسترسی موقت خاموش است"));return}
