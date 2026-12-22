@@ -3,7 +3,7 @@ package com.focuslock.app
 import android.accessibilityservice.AccessibilityService
 import android.os.*
 import android.view.accessibility.AccessibilityEvent
-import android.widget.Toast
+
 
 class FocusAccessibilityService : AccessibilityService() {
     companion object { @Volatile var connected=false; var recheck:(()->Unit)?=null }
@@ -59,11 +59,10 @@ class FocusAccessibilityService : AccessibilityService() {
             hits.removeAll{ms-it>600000L}
             hits.add(ms)
             val repeat=hits.size>=3 && ms-warned>=1800000L
-            val text=if(repeat)"پنج دقیقه مرور کن • "+e.name else "بازه امتحان • "+e.name+" | منابع در FocusLock"
             performGlobalAction(GLOBAL_ACTION_HOME)
             foreground=""
-            Toast.makeText(this,text,Toast.LENGTH_SHORT).show()
-            if(repeat && exams.all().none{now>=it.at && now<it.end}){warned=ms;exams.alert(if(exams.prefs.getBoolean("privateAlerts",false))"پنج دقیقه مرور کن" else text)}
+            if(repeat)warned=ms
+            Signals.blocked(this)
             return
         }
         if(s.left()==0L || foreground !in s.set("session_blocked")) return
@@ -79,7 +78,8 @@ class FocusAccessibilityService : AccessibilityService() {
         last=tick
         s.p.edit().putLong("attempts",s.num("attempts")+1).putLong("tries",s.num("tries")+1).apply()
         performGlobalAction(GLOBAL_ACTION_HOME)
-        Toast.makeText(this,"زمان تمرکز است • برای جزوه از FocusLock دسترسی بگیر",Toast.LENGTH_SHORT).show()
+        foreground=""
+        Signals.blocked(this)
     }
     override fun onInterrupt() {}
     private fun disconnect(){

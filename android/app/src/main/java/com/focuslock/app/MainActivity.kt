@@ -158,7 +158,7 @@ class MainActivity: Activity() {
         }
     }
     override fun onCreate(state:Bundle?) {
-        super.onCreate(state);exams.sync(true)
+        super.onCreate(state);Signals.setup(this);exams.sync(true)
         selected.addAll(if(s.p.contains("blocked")) s.set("blocked") else
             setOf("com.instagram.android","com.google.android.youtube","org.telegram.messenger","org.telegram.messenger.web"))
         length=(s.num("length")/60000).toInt().takeIf { it in 1..10080 } ?: 50
@@ -174,7 +174,7 @@ class MainActivity: Activity() {
         worker.execute{
             val entries=runCatching{
                 val pm=packageManager
-                val safe=mutableSetOf<String?>(packageName,"com.android.settings","com.android.systemui","com.focuslock.app","com.focuslock.app.preview7","com.focuslock.app.preview71",
+                val safe=mutableSetOf<String?>(packageName,"com.android.settings","com.android.systemui","com.focuslock.app","com.focuslock.app.preview7","com.focuslock.app.preview71","com.focuslock.app.preview72",
                     runCatching{getSystemService(TelecomManager::class.java)?.defaultDialerPackage}.getOrNull(),
                     Intent(Settings.ACTION_SETTINGS).resolveActivity(pm)?.packageName,
                     Intent(Intent.ACTION_DIAL).resolveActivity(pm)?.packageName)
@@ -194,6 +194,7 @@ class MainActivity: Activity() {
                 selected.retainAll(apps.keys)
                 loaded=true
                 show(page)
+                if(state==null && motion && page==0)welcome()
                 if(entries.isFailure)note("فهرست برنامه‌ها در دسترس نیست. دوباره برنامه را باز کن.")
             }
         }
@@ -234,7 +235,7 @@ class MainActivity: Activity() {
         header.setPadding(dp(12),0,dp(12),0)
         header.addView(ImageView(this).apply { setImageResource(R.drawable.mark) },dp(58),dp(58))
         header.part(label("FocusLock",21).apply {gravity=Gravity.RIGHT})
-        header.addView(label(if(active)"●  در حال تمرکز" else "نسخه ۷٫۲",13,mint))
+        header.addView(label(if(active)"●  در حال تمرکز" else "نسخه ۷٫۳",13,mint))
         root.addView(header)
         body=box().apply {setPadding(dp(16),0,dp(16),dp(18))}
         val scroll=ScrollView(this);viewport=scroll
@@ -642,6 +643,80 @@ class MainActivity: Activity() {
         SessionMonitor.configured(this)->"مجوز روشن است اما سرویس وصل نیست"
         else->"دسترس‌پذیری خاموش است"
     }
+    private fun welcome(){
+        val host=window.decorView as ViewGroup
+        val row=box(true).apply{
+            setPadding(dp(18),dp(10),dp(18),dp(10))
+            background=shape(night,32).also{it.setStroke(dp(1),mint)}
+        }
+        val mark=ImageView(this).apply{setImageResource(R.drawable.mark)}
+        row.addView(mark,dp(38),dp(38))
+        row.addView(label(if(active)"ادامه تمرکز" else "برای یک قدم آماده‌ای؟",15,mint))
+        val layer=FrameLayout(this)
+        layer.addView(row,FrameLayout.LayoutParams(-2,-2,Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply{topMargin=dp(54)})
+        host.addView(layer,-1,-1)
+        row.translationY=-dp(64).toFloat();row.scaleX=.35f;row.alpha=0f
+        row.animate().alpha(1f).translationY(0f).scaleX(1f).setDuration(460).setInterpolator(android.view.animation.OvershootInterpolator(1.3f)).start()
+        mark.animate().rotation(360f).setDuration(680).start()
+        layer.postDelayed({row.animate().translationY(-dp(45).toFloat()).alpha(0f).setDuration(260).withEndAction{host.removeView(layer)}.start()},1450)
+    }
+    private fun effects(){
+        val prefs=Signals.prefs(this)
+        val nm=getSystemService(NotificationManager::class.java)!!
+        modal("اعلان و کپسول شناور"){v,d->
+            val allowed=Settings.canDrawOverlays(this)
+            fun channels(id:String?){
+                val i=Intent(if(id==null)Settings.ACTION_APP_NOTIFICATION_SETTINGS else Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                i.putExtra(Settings.EXTRA_APP_PACKAGE,packageName)
+                if(id!=null)i.putExtra(Settings.EXTRA_CHANNEL_ID,id)
+                runCatching{startActivity(i)}.onFailure{note("از اطلاعات برنامه وارد اعلان‌ها شو")}
+            }
+            v.addView(button(if(nm.areNotificationsEnabled())"تنظیمات اعلان اندروید" else "اجازه اعلان‌ها",mint){
+                if(Build.VERSION.SDK_INT>=33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0 && !exams.prefs.getBoolean("asked",false)){
+                    exams.prefs.edit().putBoolean("asked",true).apply()
+                    requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"),41)
+                }else channels(null)
+            })
+            v.addView(label("هنگام خود امتحان، پیام‌های انگیزشی ساکت‌اند. تمرین یک دقیقه‌ای برای آزمایش مجاز است. برای بنر شیائومی، اعلان شناور را در تنظیمات گوشی فعال کن.",13,soft))
+            fun switch(key:String,title:String,default:Boolean){
+                val enabled=prefs.getBoolean(key,default)
+                v.addView(button(title+(if(enabled)"   ✓" else "   خاموش"),if(enabled)panel else night){
+                    prefs.edit().putBoolean(key,!enabled).apply()
+                    Capsule.hide()
+                    SessionMonitor.refresh(this)
+                    effects()
+                })
+            }
+            v.addView(label("کپسول زیر نوار وضعیت",17,mint))
+            v.addView(label("نمایش اختیاری روی برنامه‌های دیگر، بدون دریافت لمس. شمارش معکوس به پیگیری زنده نیاز دارد.",13,soft))
+            v.addView(button(if(allowed)"مجوز شناور داده شده • تنظیمات" else "اجازه نمایش روی برنامه‌ها",night){
+                d.dismiss()
+                runCatching{startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+packageName)))}.onFailure{note("مجوز را در تنظیمات گوشی بررسی کن")}
+            })
+            switch("live","تایمر شناور جلسه",false)
+            switch("flash","انیمیشن ورود ممنوع",true)
+            switch("violet","تم بنفش تایمر",false)
+            v.addView(button("فاصله از بالا • "+prefs.getInt("offset",14),night){
+                digits("فاصله از بالا",0,250){prefs.edit().putInt("offset",it.toInt()).apply();Capsule.hide();SessionMonitor.refresh(this);effects()}
+            })
+            v.addView(button("پیش‌نمایش ورود ممنوع",lilac){
+                if(!Capsule.flash(this,"◆  برگردیم به درس",true))note("مجوز نمایش روی برنامه‌ها را بررسی کن")
+            })
+            v.addView(label("رویدادها • تغییر و بررسی مسیر ارسال",16,mint))
+            Signals.channels.forEach{(key,title)->
+                switch(key,title,true)
+                val id="fx_"+key
+                val importance=nm.getNotificationChannel(id)?.importance?:0
+                val row=box(true)
+                row.part(button(when{importance==0->"مسدود در گوشی";importance<4->"اهمیت پایین";else->"تنظیم صدا و بنر"},night){channels(id)})
+                row.part(button("آزمایش",night){note(if(Signals.send(this,key,title,"نمونه اعلان این دسته",true))"ارسال به اندروید" else "مسیر اعلان خاموش است")})
+                v.addView(row)
+            }
+            v.addView(label("آخرین رویدادها • ارسال به معنی دیده‌شدن نیست",15,mint))
+            v.addView(label(prefs.getString("log","").orEmpty().ifBlank{"هنوز رویدادی ثبت نشده"},13,soft))
+            v.addView(button("پاک کردن تاریخچه",night){prefs.edit().remove("log").apply();effects()})
+        }
+    }
     private fun diagnostics(){
         modal("بررسی پیش از شروع"){v,_->
             val power=getSystemService(PowerManager::class.java)!!
@@ -673,7 +748,7 @@ class MainActivity: Activity() {
                 if(!enabled())permissions() else diagnostics()
             })
             v.addView(button("تنظیمات دسترس‌پذیری",night){permissions()})
-            v.addView(label("اگر مجوز روشن است ولی وصل نمی‌شود، سرویس نسخه ۷٫۲ را در تنظیمات یک بار خاموش و روشن کن.",13,soft))
+            v.addView(label("اگر مجوز روشن است ولی وصل نمی‌شود، سرویس نسخه ۷٫۳ را در تنظیمات یک بار خاموش و روشن کن.",13,soft))
             val events=listOf("connected" to "آخرین اتصال","lost" to "آخرین قطع مشاهده‌شده","removed" to "آخرین حذف از برنامه‌های اخیر","failed" to "آخرین خطای پیگیری")
             events.forEach{(key,name)->val stamp=monitor.getLong(key,0);if(stamp>0)v.addView(label(name+" • "+date(stamp),13,soft))}
             v.addView(button("تنظیم اعلان زنده",night){
@@ -684,7 +759,7 @@ class MainActivity: Activity() {
             })
             v.addView(label(if(exams.ready())"✓ اعلان مجاز" else "× اعلان غیرفعال"))
             v.addView(label(if(ready)"معاف از بهینه‌سازی باتری" else "احتمال تأخیر در پس‌زمینه"))
-            v.addView(label("شیائومی و پوکو • در برنامه امنیت ← تنظیمات ← افزایش سرعت ← قفل برنامه‌ها، نسخه ۷٫۲ را انتخاب کن. شروع خودکار پس‌زمینه را در تنظیمات برنامه‌ها بررسی کن و در صورت نیاز باتری را روی بدون محدودیت بگذار.",14,soft))
+            v.addView(label("شیائومی و پوکو • در برنامه امنیت ← تنظیمات ← افزایش سرعت ← قفل برنامه‌ها، نسخه ۷٫۳ را انتخاب کن. شروع خودکار پس‌زمینه را در تنظیمات برنامه‌ها بررسی کن و در صورت نیاز باتری را روی بدون محدودیت بگذار.",14,soft))
             v.addView(button("اطلاعات برنامه و مجوزها",night){
                 startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+packageName)))
             })
@@ -825,6 +900,7 @@ class MainActivity: Activity() {
         put(examCard)
         val health=button("وضعیت پس‌زمینه",panel){diagnostics()}
         put(health)
+        put(button(if(exams.ready())"اعلان‌ها و کپسول شناور" else "فعال‌سازی اعلان‌ها و کپسول",panel){effects()})
         if(s.opt("shortcuts")==1){
             val quick=box(true)
             quick.part(button("مرور",panel){cards()})
@@ -1164,6 +1240,7 @@ class MainActivity: Activity() {
     }
     private fun settings(){
         put(label("استودیوی تمرکز",23))
+        put(button("اعلان‌ها و کپسول شناور",mint){effects()})
         put(button("دعوت گروهی و انتقال تقویم",lilac){exchange()})
         put(button("استراحت پنج دقیقه‌ای • تنفس و صدا",mint){calm()})
         put(label(if(enabled())"●   سرویس متصل است" else "○   سرویس متصل نیست",15,if(enabled())mint else lilac))

@@ -13,6 +13,33 @@ import android.app.Dialog
 @Config(sdk=[35])
 @LooperMode(LooperMode.Mode.PAUSED)
 class CardScreenTest {
+    @Test fun liveNotificationsAndCooldown(){
+        val c=org.robolectric.RuntimeEnvironment.getApplication()
+        Signals.setup(c)
+        val p=Signals.prefs(c)
+        p.edit().clear().apply()
+        val s=Session(c)
+        s.start(25,"test",setOf("social"),2)
+        assertTrue(p.getString("log","")!!.contains("شروع تمرکز"))
+        assertTrue(Signals.send(c,"block","first","body"))
+        assertFalse(Signals.send(c,"block","second","body"))
+        p.edit().putBoolean("goal",false).apply()
+        assertFalse(Signals.send(c,"goal","goal","body"))
+        Signals.watch(c,s,700000L)
+        assertTrue(p.getBoolean("half",false))
+        s.p.edit().putLong("end",s.now()-1).apply()
+        assertEquals(0L,s.left())
+        assertTrue(p.getString("log","")!!.contains("جلسه کامل شد"))
+    }
+    @Test fun examSilenceExceptPractice(){
+        val c=org.robolectric.RuntimeEnvironment.getApplication()
+        val db=CalendarStore(c)
+        val e=Exam("real","درس",System.currentTimeMillis()-1000,30,1,1,setOf("social"))
+        db.save(listOf(e))
+        assertTrue(Signals.muted(c))
+        db.save(listOf(e.copy(id="test1")))
+        assertFalse(Signals.muted(c))
+    }
     @Test fun removingTaskDoesNotEndActiveDrill(){
         val ctrl=Robolectric.buildService(SessionMonitor::class.java).create()
         val service=ctrl.get()
@@ -58,7 +85,7 @@ class CardScreenTest {
         val sheet=a.javaClass.getDeclaredField("sheet").apply{isAccessible=true}
         repeat(2){
             show.invoke(a,0)
-            for(name in listOf("examHub","cards")){
+            for(name in listOf("examHub","cards","effects")){
                 a.javaClass.getDeclaredMethod(name).apply{isAccessible=true}.invoke(a)
                 val d=sheet.get(a) as Dialog
                 assertTrue(d.isShowing)

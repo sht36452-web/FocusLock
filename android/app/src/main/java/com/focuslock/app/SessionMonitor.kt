@@ -63,7 +63,10 @@ class SessionMonitor:Service(){
     private fun update(){
         handler.removeCallbacks(tick)
         val left=remaining(this)
+        val session=Session(this)
+        Signals.watch(this,session,session.left())
         if(left<=0 || !prefs(this).getBoolean("monitor",true)){
+            Capsule.clearLive()
             started=false
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
@@ -71,6 +74,7 @@ class SessionMonitor:Service(){
         }
         val now=System.currentTimeMillis()
         val online=FocusAccessibilityService.connected && configured(this)
+        Capsule.live(this,left,online)
         val title=when{
             online->"تمرکز • سرویس متصل است"
             configured(this)->"اتصال قطع است • بررسی دسترس‌پذیری"
@@ -96,7 +100,7 @@ class SessionMonitor:Service(){
             prefs(this).edit().putLong("lost",now).apply()
         }
         gap=!online
-        handler.postDelayed(tick,minOf(left,15000L))
+        handler.postDelayed(tick,minOf(left,5000L))
     }
     override fun onTaskRemoved(rootIntent:Intent?){
         prefs(this).edit().putLong("removed",System.currentTimeMillis()).apply()
@@ -104,6 +108,7 @@ class SessionMonitor:Service(){
         super.onTaskRemoved(rootIntent)
     }
     override fun onDestroy(){
+        Capsule.clearLive()
         handler.removeCallbacksAndMessages(null)
         if(instance===this)instance=null
         super.onDestroy()

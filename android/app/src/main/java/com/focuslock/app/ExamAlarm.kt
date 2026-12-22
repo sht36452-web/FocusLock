@@ -51,6 +51,9 @@ class CalendarStore(val c:Context){
             .putLong("uptime",up).putLong("until",end).putLong("deadline",up+(end-now))
             .putInt("boot",android.provider.Settings.Global.getInt(c.contentResolver,"boot_count",-1))
             .putInt("used"+e.id,count+1).apply()
+        Signals.prefs(c).edit().putLong("exam",end-now).apply()
+        Signals.send(c,"pass","مجوز مطالعه امتحان","حداکثر "+minutes+" دقیقه، تا پیش از آزمون")
+        SessionMonitor.refresh(c)
         return true
     }
     fun remove(e:Exam){

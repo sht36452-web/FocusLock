@@ -34,6 +34,11 @@ class Session(val ctx: Context) {
         val earned=Plan.study(num("length"),opt("work"),opt("rest",5))
         p.edit().putBoolean("active",false).putLong(k,num(k)+earned)
             .putLong("total",num("total")+earned).putLong("count",num("count")+1).remove("pass").remove("until").apply()
+        if(-remaining<120000L){
+            Signals.send(ctx,"study","جلسه کامل شد","زمان مطالعه ثبت‌شده • "+earned/60000+" دقیقه")
+            val target=opt("target",120)*60000L
+            if(num(k)>=target && num(k)-earned<target)Signals.send(ctx,"goal","هدف امروز کامل شد","به زمان مطالعه روزانه‌ات رسیدی")
+        }
         return 0L
     }
     fun start(minutes:Int,goal:String,blocked:Set<String>,limit:Int,scheduled:Boolean=false) {
@@ -45,6 +50,8 @@ class Session(val ctx: Context) {
             .remove("exit").remove("pinWait").putBoolean("active",true).putString("goal",goal).putInt("limit",limit)
             .putStringSet("blocked",if(scheduled)set("blocked") else blocked.toSet()).putStringSet("session_blocked",blocked.toSet())
             .remove("pass").remove("until").putLong("tries",0).apply()
+        Signals.prefs(ctx).edit().putBoolean("pause",false).putBoolean("half",false).remove("blockedAt").remove("regular").apply()
+        Signals.send(ctx,"study",if(scheduled)"جلسه هفتگی شروع شد" else "شروع تمرکز","مدت جلسه • "+minutes+" دقیقه")
         SessionMonitor.refresh(ctx)
     }
     fun waitTime()=(Rules.next(num("older"),num("reserved"))-now()).coerceAtLeast(0L)
@@ -55,6 +62,9 @@ class Session(val ctx: Context) {
         p.edit().putLong("older",num("latest")).putLong("latest",t)
             .putLong("reserved",end).putLong("until",end).putString("pass",pkg)
             .putLong("passes",num("passes")+1).apply()
+        Signals.prefs(ctx).edit().putLong("regular",end-t).apply()
+        Signals.send(ctx,"pass","فرصت درسی شروع شد","زمان باقی‌مانده • "+((end-t+59999)/60000)+" دقیقه")
+        SessionMonitor.refresh(ctx)
         return true
     }
     fun passLeft()=(num("until")-now()).coerceAtLeast(0L)
