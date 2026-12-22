@@ -20,3 +20,27 @@ object Exams {
     fun blocked(all:List<Exam>,now:Long,pkg:String)=all.filter{it.live(now)&&pkg in it.apps}
     fun next(all:List<Exam>,now:Long)=all.flatMap{it.reminders().keys+listOf(it.at,it.end)}.filter{it>now}.minOrNull()
 }
+data class Work(val exam:Exam,val minutes:Int,val difficulty:Int)
+data class Block(val exam:Exam,val start:Long,val minutes:Int)
+object Planner{
+    fun blocks(work:List<Work>,now:Long,available:Int):List<Block>{
+        val out=mutableListOf<Block>()
+        val left=work.associate{it.exam.id to it.minutes}.toMutableMap()
+        var t=now
+        val stop=now+available*60000L
+        while(t<stop){
+            val overlap=work.filter{t>=it.exam.at-it.exam.trip*60000L && t<it.exam.end}
+            if(overlap.isNotEmpty()){t=overlap.maxOf{it.exam.end};continue}
+            val choices=work.filter{left.getValue(it.exam.id)>0 && it.exam.at-it.exam.trip*60000L-t>=60000L}
+            val task=choices.minByOrNull{(it.exam.at-it.exam.trip*60000L-t)/it.difficulty.coerceIn(1,5)}?:break
+            val until=work.map{it.exam.at-it.exam.trip*60000L}.filter{it>t}.minOrNull()?:stop
+            val id=task.exam.id
+            val n=minOf(25,left.getValue(id),((minOf(until,stop)-t)/60000L).toInt())
+            if(n<=0){t=until;continue}
+            out.add(Block(task.exam,t,n))
+            left[id]=left.getValue(id)-n
+            t+=(n+5)*60000L
+        }
+        return out
+    }
+}

@@ -202,7 +202,7 @@ class MainActivity: Activity() {
         header.setPadding(dp(12),0,dp(12),0)
         header.addView(ImageView(this).apply { setImageResource(R.drawable.mark) },dp(58),dp(58))
         header.part(label("FocusLock",21).apply {gravity=Gravity.RIGHT})
-        header.addView(label(if(active)"●  در حال تمرکز" else "نسخه ۴٫۱",13,mint))
+        header.addView(label(if(active)"●  در حال تمرکز" else "نسخه ۴٫۲",13,mint))
         root.addView(header)
         body=box().apply {setPadding(dp(16),0,dp(16),dp(18))}
         val scroll=ScrollView(this);viewport=scroll
@@ -239,6 +239,40 @@ class MainActivity: Activity() {
         calendar=android.icu.util.Calendar.getInstance(android.icu.util.ULocale("fa_IR@calendar=persian"))
     }.format(java.util.Date(ms))
 
+    private fun plan(){
+        modal("برنامه مطالعه امروز"){v,_->
+            val p=exams.prefs
+            val now=System.currentTimeMillis()
+            val work=exams.all().filter{it.end>now}.map{Work(it,p.getInt("need"+it.id,60),p.getInt("diff"+it.id,3))}
+            val free=p.getInt("free",120)
+            fun setting(key:String,title:String,value:Int,low:Int,high:Int){
+                v.addView(button(title+"  •  "+value,night){digits(title,low,high){p.edit().putInt(key,it.toInt()).apply();plan()}})
+            }
+            v.addView(label("تا زمان استراحت یا خواب چقدر وقت داری؟ زمان‌های مسیر و آزمون کنار گذاشته می‌شوند. هر ۲۵ دقیقه، ۵ دقیقه وقفه لحاظ شده است.",14,soft))
+            setting("free","فرصت پیش رو به دقیقه",free,1,720)
+            if(work.isEmpty())v.addView(label("ابتدا یک امتحان آینده ثبت کن"))
+            work.forEach{w->
+                val e=w.exam
+                v.addView(label(e.name+" • "+date(e.at),16,mint))
+                setting("need"+e.id,"دقیقه باقی‌مانده با مرور",w.minutes,0,9999)
+                setting("diff"+e.id,"سختی از پنج",w.difficulty,1,5)
+                val k="topic"+e.id
+                v.addView(field("فصل‌ها و صفحات باقی‌مانده",p.getString(k,"").orEmpty()){p.edit().putString(k,it).apply()})
+            }
+            val blocks=Planner.blocks(work,now,free)
+            val shortage=work.sumOf{it.minutes}-blocks.sumOf{it.minutes}
+            v.addView(label("زمان‌بندی پیشنهادی • "+blocks.sumOf{it.minutes}+" دقیقه",17,mint))
+            if(shortage>0)v.addView(label("خارج از ظرفیت فعلی • "+shortage+" دقیقه",15,lilac))
+            blocks.forEach{b->
+                v.addView(label(date(b.start)+"  •  "+b.exam.name+"  •  "+b.minutes+" دقیقه"))
+            }
+            blocks.firstOrNull()?.let{b->
+                if(b.start==now && !active)v.addView(button("آماده‌سازی تایمر اولین بخش",mint){length=b.minutes;goal=b.exam.name;show(0)})
+            }
+            v.addView(button("محاسبه دوباره از الان",night){plan()})
+            v.addView(button("بازگشت"){examHub()})
+        }
+    }
     private fun prep(e:Exam){
         modal("آمادگی • "+e.name){v,_->
             val prefs=exams.prefs
@@ -305,6 +339,7 @@ class MainActivity: Activity() {
             })
             v.addView(label("برنامه‌های انتخاب‌شده در «قفل‌ها» هنگام ثبت ذخیره می‌شوند. هشدارها ممکن است در حالت صرفه‌جویی باتری دیر برسند.",13,soft))
             v.addView(button("＋  ثبت امتحان",mint){editExam()})
+            v.addView(button("برنامه جبرانی • از همین لحظه",lilac){plan()})
             v.addView(button("انتخاب برنامه‌ها • "+selected.size,night){show(1)})
             v.addView(button("باز کردن کتابخانه جزوه‌ها",night){show(2)})
             val all=exams.all()
