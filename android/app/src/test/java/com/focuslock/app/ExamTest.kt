@@ -16,6 +16,11 @@ class ExamTest {
         assertEquals(listOf(b),Exams.blocked(listOf(a,b),a.end,"social"))
         assertTrue(Exams.blocked(listOf(a,b),a.at,"phone").isEmpty())
     }
+    @Test fun grantLimits(){
+        assertEquals(a.at,Exams.permitEnd(a,a.at-1000,1,5))
+        assertNull(Exams.permitEnd(a,a.at-1000,2,1))
+        assertNull(Exams.permitEnd(a,a.at,0,1))
+    }
     @Test fun alarms(){
         assertEquals(2,a.reminders().getValue(a.at-1800000L).size)
         assertEquals(a.at,Exams.next(listOf(a),a.at-1))

@@ -43,7 +43,9 @@ class FocusAccessibilityService : AccessibilityService() {
         if(foreground==packageName || foreground.isBlank()) return
         val now=System.currentTimeMillis()
         val rules=Exams.blocked(exams.all(),now,foreground)
-        if(rules.isNotEmpty()){
+        val study=rules.singleOrNull()?.let{exams.remaining(it,foreground)}?:0L
+        if(study>0)handler.postDelayed(check,minOf(1000L,study))
+        if(rules.isNotEmpty() && study==0L){
             val ms=SystemClock.elapsedRealtime()
             if(ms-last<500L){handler.postDelayed(check,501L-(ms-last));return}
             last=ms

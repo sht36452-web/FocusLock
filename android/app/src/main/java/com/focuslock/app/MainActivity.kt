@@ -202,7 +202,7 @@ class MainActivity: Activity() {
         header.setPadding(dp(12),0,dp(12),0)
         header.addView(ImageView(this).apply { setImageResource(R.drawable.mark) },dp(58),dp(58))
         header.part(label("FocusLock",21).apply {gravity=Gravity.RIGHT})
-        header.addView(label(if(active)"●  در حال تمرکز" else "نسخه ۴",13,mint))
+        header.addView(label(if(active)"●  در حال تمرکز" else "نسخه ۴٫۱",13,mint))
         root.addView(header)
         body=box().apply {setPadding(dp(16),0,dp(16),dp(18))}
         val scroll=ScrollView(this);viewport=scroll
@@ -239,6 +239,59 @@ class MainActivity: Activity() {
         calendar=android.icu.util.Calendar.getInstance(android.icu.util.ULocale("fa_IR@calendar=persian"))
     }.format(java.util.Date(ms))
 
+    private fun prep(e:Exam){
+        modal("آمادگی • "+e.name){v,_->
+            val prefs=exams.prefs
+            fun item(key:String,text:String){
+                val k=e.id+key
+                val on=prefs.getBoolean(k,false)
+                v.addView(button((if(on)"✓   " else "○   ")+text,if(on)mint else night){
+                    prefs.edit().putBoolean(k,!on).apply();prep(e)
+                })
+            }
+            item("online","آزمون آنلاین")
+            val online=prefs.getBoolean(e.id+"online",false)
+            val k=e.id+"where"
+            v.addView(field(if(online)"نشانی https سامانه آزمون" else "محل برگزاری",prefs.getString(k,"").orEmpty()){
+                prefs.edit().putString(k,it.trim()).apply()
+            })
+            if(online){
+                v.addView(button("آزمایش لینک در مرورگر • بدون لغو قفل",night){
+                    val uri=Uri.parse(prefs.getString(k,"").orEmpty())
+                    if(uri.scheme=="https"&&!uri.host.isNullOrBlank())runCatching{startActivity(Intent(Intent.ACTION_VIEW,uri))}.onFailure{note("مرورگر در دسترس نیست")}
+                    else note("لینک کامل https وارد کن")
+                })
+                v.addView(label("مرورگر و پیامک لازم را پیش از شروع از فهرست قفل خارج کن.",13,soft))
+            }
+            val tasks=if(online)listOf("ورود و رمز یک‌بارمصرف","اینترنت و شارژ","روش جایگزین ورود") else listOf("کارت ورود","خودکار و وسایل","مسیر و ساعت حرکت")
+            tasks.forEachIndexed{i,t->item("task"+online+i,t)}
+            item("doc","جزوه را آفلاین باز کردم")
+            item("review","اشتباهاتم را مرور کردم")
+            v.addView(button("منابع و جزوه‌ها",lilac){show(2)})
+            v.addView(button("بازگشت"){examHub()})
+        }
+    }
+    private fun studyExam(e:Exam){
+        modal("دسترسی درسی"){v,_->
+            val used=exams.prefs.getInt("used"+e.id,0)
+            v.addView(label("دو نوبت تا ۵ دقیقه • مصرف شده "+used+" از ۲. کل برنامه باز می‌شود. در شروع آزمون دسترسی پایان می‌یابد."))
+            v.addView(button("رفتن به جزوه‌های داخلی",mint){show(2)})
+            e.apps.forEach{pkg->
+                val launch=packageManager.getLaunchIntentForPackage(pkg)?:return@forEach
+                val left=exams.remaining(e,pkg)
+                if(left>0){
+                    v.addView(button("ادامه "+apps[pkg]+" • "+time(left),mint){runCatching{startActivity(launch)}})
+                    v.addView(button("اتمام مجوز",night){exams.closePass();studyExam(e)})
+                }else if(used<2)v.addView(button(apps[pkg]?:pkg,night){
+                    if(!enabled() || s.left()>0 && pkg in s.set("session_blocked"))note("سرویس خاموش است یا جلسه عادی هم این برنامه را بسته است")
+                    else digits("چند دقیقه؟ کل برنامه باز می‌شود",1,5){
+                        if(exams.grant(e,pkg,it.toInt()))runCatching{startActivity(launch)}.onFailure{exams.closePass();note("اجرا نشد")}
+                        else note("زمان یا سهمیه تمام شده یا محدودیت هم‌زمان وجود دارد")
+                    }
+                })
+            }
+        }
+    }
     private fun examHub(){
         modal("محافظ امتحان"){v,d->
             val now=System.currentTimeMillis()
@@ -263,6 +316,8 @@ class MainActivity: Activity() {
                 c.addView(label("محدودیت از "+date(e.from)+" تا "+date(e.end),13,soft))
                 c.addView(label(e.apps.joinToString("، "){apps[it]?:it},13))
                 c.addView(label("تلاش ورود  "+exams.prefs.getInt("hits_"+e.id,0),13,soft))
+                c.addView(button("چک‌لیست و محل آزمون",night){prep(e)})
+                if(live && now<e.at)c.addView(button("مجوز کوتاه درسی",mint){studyExam(e)})
                 if(now<e.from)c.addView(button("ویرایش زمان و درس",night){editExam(e)})
                 c.addView(button(if(live)"خروج ضروری از این محدودیت" else "حذف امتحان",night){
                     confirm("حذف "+e.name+"؟","هشدارها و محدودیت همین امتحان حذف می‌شوند. جلسه‌های دیگر ادامه دارند.","تأیید حذف"){

@@ -27,6 +27,29 @@ class CalendarStore(val c:Context){
         return cached
     }
     companion object {private var cacheKey="";private var cached=listOf<Exam>()}
+    fun remaining(e:Exam,pkg:String):Long{
+        if(prefs.getString("examPass","")!=e.id || prefs.getString("studyApp","")!=pkg)return 0
+        val now=System.currentTimeMillis()
+        val up=android.os.SystemClock.elapsedRealtime()
+        if(up<prefs.getLong("uptime",0) || prefs.getInt("boot",-2)!=android.provider.Settings.Global.getInt(c.contentResolver,"boot_count",-1))return 0
+        return minOf(e.at-now,prefs.getLong("until",0)-now,prefs.getLong("deadline",0)-up).coerceAtLeast(0)
+    }
+    fun closePass(){
+        prefs.edit().remove("examPass").remove("studyApp").apply()
+        FocusAccessibilityService.recheck?.invoke()
+    }
+    fun grant(e:Exam,pkg:String,minutes:Int):Boolean{
+        val now=System.currentTimeMillis()
+        val count=prefs.getInt("used"+e.id,0)
+        val end=Exams.permitEnd(e,now,count,minutes)?:return false
+        if(Exams.blocked(all(),now,pkg)!=listOf(e))return false
+        val up=android.os.SystemClock.elapsedRealtime()
+        prefs.edit().putString("examPass",e.id).putString("studyApp",pkg)
+            .putLong("uptime",up).putLong("until",end).putLong("deadline",up+(end-now))
+            .putInt("boot",android.provider.Settings.Global.getInt(c.contentResolver,"boot_count",-1))
+            .putInt("used"+e.id,count+1).apply()
+        return true
+    }
     fun save(items:List<Exam>){
         val a=JSONArray()
         items.forEach{a.put(JSONObject().put("id",it.id).put("n",it.name).put("a",it.at).put("d",it.duration)
