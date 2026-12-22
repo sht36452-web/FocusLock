@@ -25,11 +25,11 @@ android {
     }
     testOptions { unitTests.isIncludeAndroidResources = true }
     defaultConfig {
-        applicationId = "com.focuslock.app.preview73"
+        applicationId = "com.focuslock.app.preview74"
         minSdk = 26
         targetSdk = 35
-        versionCode = 18
-        versionName = "7.3"
+        versionCode = 19
+        versionName = "7.4"
     }
 }
 

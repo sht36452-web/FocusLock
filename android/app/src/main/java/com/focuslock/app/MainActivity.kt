@@ -174,7 +174,7 @@ class MainActivity: Activity() {
         worker.execute{
             val entries=runCatching{
                 val pm=packageManager
-                val safe=mutableSetOf<String?>(packageName,"com.android.settings","com.android.systemui","com.focuslock.app","com.focuslock.app.preview7","com.focuslock.app.preview71","com.focuslock.app.preview72",
+                val safe=mutableSetOf<String?>(packageName,"com.android.settings","com.android.systemui","com.focuslock.app","com.focuslock.app.preview7","com.focuslock.app.preview71","com.focuslock.app.preview72","com.focuslock.app.preview73",
                     runCatching{getSystemService(TelecomManager::class.java)?.defaultDialerPackage}.getOrNull(),
                     Intent(Settings.ACTION_SETTINGS).resolveActivity(pm)?.packageName,
                     Intent(Intent.ACTION_DIAL).resolveActivity(pm)?.packageName)
@@ -194,7 +194,8 @@ class MainActivity: Activity() {
                 selected.retainAll(apps.keys)
                 loaded=true
                 show(page)
-                if(state==null && motion && page==0)welcome()
+                if(intent.hasExtra("screen"))route(intent)
+                else if(state==null && motion && page==0)welcome()
                 if(entries.isFailure)note("فهرست برنامه‌ها در دسترس نیست. دوباره برنامه را باز کن.")
             }
         }
@@ -216,12 +217,46 @@ class MainActivity: Activity() {
             handler.postDelayed(this,1000)
         }
     }
-    override fun onResume(){super.onResume();SessionMonitor.refresh(this);handler.post(tick)}
-    override fun onPause(){calmDialog?.dismiss();handler.removeCallbacks(tick);super.onPause()}
+    override fun onResume(){super.onResume();MotionNotice.enter(this);SessionMonitor.refresh(this);handler.post(tick)}
+    override fun onPause(){MotionNotice.exit(this);calmDialog?.dismiss();handler.removeCallbacks(tick);super.onPause()}
+    override fun onNewIntent(incoming:Intent){
+        super.onNewIntent(incoming)
+        setIntent(incoming)
+        if(loaded)route(incoming)
+    }
+    private fun route(i:Intent){
+        val dest=i.getStringExtra("screen");i.removeExtra("screen")
+        sheet?.dismiss()
+        when(dest){
+            "stats"->show(3)
+            "sources"->show(2)
+            "later"->later()
+            "calm"->if(!Signals.muted(this))calm()
+        }
+    }
+    private fun later(){
+        modal("برای بعد از مطالعه"){v,_->
+            val prefs=Signals.prefs(this)
+            val notes=prefs.getStringSet("later",emptySet()).orEmpty().toSet()
+            var txt=""
+            v.addView(field("الان چه چیزی ذهنت را مشغول کرد؟",""){txt=it.trim().take(240)})
+            v.addView(button("ثبت و برگشت به درس",mint){
+                if(txt.isEmpty())note("یک یادداشت کوتاه بنویس")
+                else{prefs.edit().putStringSet("later",notes+(System.currentTimeMillis().toString()+"|"+txt)).apply();show(0)}
+            })
+            notes.sortedDescending().forEach{item->
+                val row=box(true)
+                row.part(label(item.substringAfter("|"),14),3f)
+                row.part(button("انجام شد",night){prefs.edit().putStringSet("later",notes-item).apply();later()})
+                v.addView(row)
+            }
+        }
+    }
     private fun show(index:Int) {
         sheet?.dismiss()
         currentFocus?.let { getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(it.windowToken,0) }
         position=if(page==index && index==4)viewport?.scrollY ?: 0 else 0
+        val direction=if(index<page)1 else -1
         page=index; active=s.left()>0; refresh={}
         val root=box().apply {
             layoutDirection=View.LAYOUT_DIRECTION_RTL
@@ -235,7 +270,7 @@ class MainActivity: Activity() {
         header.setPadding(dp(12),0,dp(12),0)
         header.addView(ImageView(this).apply { setImageResource(R.drawable.mark) },dp(58),dp(58))
         header.part(label("FocusLock",21).apply {gravity=Gravity.RIGHT})
-        header.addView(label(if(active)"●  در حال تمرکز" else "نسخه ۷٫۳",13,mint))
+        header.addView(label(if(active)"●  در حال تمرکز" else "نسخه ۷٫۴",13,mint))
         root.addView(header)
         body=box().apply {setPadding(dp(16),0,dp(16),dp(18))}
         val scroll=ScrollView(this);viewport=scroll
@@ -264,6 +299,11 @@ class MainActivity: Activity() {
         root.requestApplyInsets()
         if(position>0)scroll.post {scroll.scrollTo(0,position)}
         if(!motion)return
+        for(i in 0 until minOf(body.childCount,7)){
+            val item=body.getChildAt(i)
+            item.alpha=.1f;item.translationX=direction*dp(22).toFloat()
+            item.animate().alpha(1f).translationX(0f).setStartDelay(i*32L).setDuration(s.opt("speed",260).toLong()).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+        }
         body.alpha=0.25f;body.translationY=dp(9).toFloat()
         body.animate().translationY(0f).alpha(1f).setDuration(s.opt("speed",220).toLong()).start()
     }
@@ -644,21 +684,14 @@ class MainActivity: Activity() {
         else->"دسترس‌پذیری خاموش است"
     }
     private fun welcome(){
-        val host=window.decorView as ViewGroup
-        val row=box(true).apply{
-            setPadding(dp(18),dp(10),dp(18),dp(10))
-            background=shape(night,32).also{it.setStroke(dp(1),mint)}
-        }
-        val mark=ImageView(this).apply{setImageResource(R.drawable.mark)}
-        row.addView(mark,dp(38),dp(38))
-        row.addView(label(if(active)"ادامه تمرکز" else "برای یک قدم آماده‌ای؟",15,mint))
-        val layer=FrameLayout(this)
-        layer.addView(row,FrameLayout.LayoutParams(-2,-2,Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply{topMargin=dp(54)})
-        host.addView(layer,-1,-1)
-        row.translationY=-dp(64).toFloat();row.scaleX=.35f;row.alpha=0f
-        row.animate().alpha(1f).translationY(0f).scaleX(1f).setDuration(460).setInterpolator(android.view.animation.OvershootInterpolator(1.3f)).start()
-        mark.animate().rotation(360f).setDuration(680).start()
-        layer.postDelayed({row.animate().translationY(-dp(45).toFloat()).alpha(0f).setDuration(260).withEndAction{host.removeView(layer)}.start()},1450)
+        val p=Signals.prefs(this)
+        if(p.getBoolean("daily",false)&&p.getString("introDay","")==s.day())return
+        p.edit().putString("introDay",s.day()).apply()
+        val left=s.left()
+        val upcoming=exams.all().firstOrNull{it.at>System.currentTimeMillis()}
+        val title=when{left>0->"ادامه تمرکز";upcoming!=null->"آزمون بعدی نزدیک است";else->"وقت یک قدم تازه است"}
+        val text=when{left>0->time(left);upcoming!=null->"تا آزمون  "+time(upcoming.at-System.currentTimeMillis());else->"مطالعه امروز  "+s.num("done"+s.day())/60000+" دقیقه"}
+        MotionNotice.play(this,"study",title,text,true)
     }
     private fun effects(){
         val prefs=Signals.prefs(this)
@@ -693,6 +726,23 @@ class MainActivity: Activity() {
                 d.dismiss()
                 runCatching{startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+packageName)))}.onFailure{note("مجوز را در تنظیمات گوشی بررسی کن")}
             })
+            switch("events","بنرهای متحرک رویدادها",true)
+            switch("flip","پیام چرخشی در اعلان بازشده",true)
+            switch("daily","خوشامد فقط بار اول هر روز",false)
+            switch("expire","پاکسازی سابقه پس از ۲۴ ساعت بی‌فعالیتی",true)
+            val sides=listOf("وسط","چپ","راست")
+            v.addView(button("جای تایمر • "+sides[prefs.getInt("side",0)],night){
+                prefs.edit().putInt("side",(prefs.getInt("side",0)+1)%3).apply()
+                Capsule.hide();SessionMonitor.refresh(this);effects()
+            })
+            fun tune(key:String,title:String,start:Int,low:Int,high:Int){
+                v.addView(button(title+" • "+prefs.getInt(key,start),night){digits(title,low,high){
+                    prefs.edit().putInt(key,it.toInt()).apply();Capsule.hide();SessionMonitor.refresh(this);effects()
+                }})
+            }
+            tune("seconds","مدت بنر به ثانیه",3,1,8)
+            tune("landscape","فاصله در حالت افقی",14,0,180)
+            tune("opacity","کدری تایمر به درصد",76,25,76)
             switch("live","تایمر شناور جلسه",false)
             switch("flash","انیمیشن ورود ممنوع",true)
             switch("violet","تم بنفش تایمر",false)
@@ -700,7 +750,8 @@ class MainActivity: Activity() {
                 digits("فاصله از بالا",0,250){prefs.edit().putInt("offset",it.toInt()).apply();Capsule.hide();SessionMonitor.refresh(this);effects()}
             })
             v.addView(button("پیش‌نمایش ورود ممنوع",lilac){
-                if(!Capsule.flash(this,"◆  برگردیم به درس",true))note("مجوز نمایش روی برنامه‌ها را بررسی کن")
+                d.dismiss()
+                MotionNotice.play(this,"block","برگردیم به درس","فقط یک تمرین دیگر",true)
             })
             v.addView(label("رویدادها • تغییر و بررسی مسیر ارسال",16,mint))
             Signals.channels.forEach{(key,title)->
@@ -713,7 +764,7 @@ class MainActivity: Activity() {
                 v.addView(row)
             }
             v.addView(label("آخرین رویدادها • ارسال به معنی دیده‌شدن نیست",15,mint))
-            v.addView(label(prefs.getString("log","").orEmpty().ifBlank{"هنوز رویدادی ثبت نشده"},13,soft))
+            v.addView(label(Signals.history(this).joinToString("\n").ifBlank{"هنوز رویدادی ثبت نشده"},13,soft))
             v.addView(button("پاک کردن تاریخچه",night){prefs.edit().remove("log").apply();effects()})
         }
     }
@@ -748,7 +799,7 @@ class MainActivity: Activity() {
                 if(!enabled())permissions() else diagnostics()
             })
             v.addView(button("تنظیمات دسترس‌پذیری",night){permissions()})
-            v.addView(label("اگر مجوز روشن است ولی وصل نمی‌شود، سرویس نسخه ۷٫۳ را در تنظیمات یک بار خاموش و روشن کن.",13,soft))
+            v.addView(label("اگر مجوز روشن است ولی وصل نمی‌شود، سرویس نسخه ۷٫۴ را در تنظیمات یک بار خاموش و روشن کن.",13,soft))
             val events=listOf("connected" to "آخرین اتصال","lost" to "آخرین قطع مشاهده‌شده","removed" to "آخرین حذف از برنامه‌های اخیر","failed" to "آخرین خطای پیگیری")
             events.forEach{(key,name)->val stamp=monitor.getLong(key,0);if(stamp>0)v.addView(label(name+" • "+date(stamp),13,soft))}
             v.addView(button("تنظیم اعلان زنده",night){
@@ -759,7 +810,7 @@ class MainActivity: Activity() {
             })
             v.addView(label(if(exams.ready())"✓ اعلان مجاز" else "× اعلان غیرفعال"))
             v.addView(label(if(ready)"معاف از بهینه‌سازی باتری" else "احتمال تأخیر در پس‌زمینه"))
-            v.addView(label("شیائومی و پوکو • در برنامه امنیت ← تنظیمات ← افزایش سرعت ← قفل برنامه‌ها، نسخه ۷٫۳ را انتخاب کن. شروع خودکار پس‌زمینه را در تنظیمات برنامه‌ها بررسی کن و در صورت نیاز باتری را روی بدون محدودیت بگذار.",14,soft))
+            v.addView(label("شیائومی و پوکو • در برنامه امنیت ← تنظیمات ← افزایش سرعت ← قفل برنامه‌ها، نسخه ۷٫۴ را انتخاب کن. شروع خودکار پس‌زمینه را در تنظیمات برنامه‌ها بررسی کن و در صورت نیاز باتری را روی بدون محدودیت بگذار.",14,soft))
             v.addView(button("اطلاعات برنامه و مجوزها",night){
                 startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+packageName)))
             })
@@ -900,6 +951,10 @@ class MainActivity: Activity() {
         put(examCard)
         val health=button("وضعیت پس‌زمینه",panel){diagnostics()}
         put(health)
+        val lastDoc=s.str("lastDoc")
+        if(lastDoc.isNotEmpty() && java.io.File(filesDir,lastDoc).isFile)put(button("ادامه آخرین جزوه",mint){
+            startActivity(Intent(this,Reader::class.java).putExtra("doc",lastDoc))
+        })
         put(button(if(exams.ready())"اعلان‌ها و کپسول شناور" else "فعال‌سازی اعلان‌ها و کپسول",panel){effects()})
         if(s.opt("shortcuts")==1){
             val quick=box(true)
@@ -1002,6 +1057,7 @@ class MainActivity: Activity() {
         if(study) {
             put(button("صفحات درسی ذخیره‌شده",lilac){links()})
             put(button("فلش‌کارت و دفتر اشتباهات",mint){cards()})
+            put(button("یادداشت‌های برای بعد",lilac){later()})
             library()
             if(s.opt("closed")==1){put(label("دسترسی موقت خاموش است"));return}
             put(label("برای دیدن جزوه، هر برنامهٔ بسته را همین‌جا انتخاب کن. در این مدت تمام بخش‌های همان برنامه باز می‌شوند. برنامه‌های آزاد نیاز به سهمیه ندارند.",14,soft))
@@ -1321,6 +1377,7 @@ class MainActivity: Activity() {
         filesDir.listFiles()?.filter {it.extension=="pdf"}?.sortedByDescending {it.lastModified()}?.forEach {file->
             val row=box(true)
             row.part(button(s.str(file.name).ifBlank{"جزوه"}){
+                s.p.edit().putString("lastDoc",file.name).apply()
                 startActivity(Intent(this,Reader::class.java).putExtra("doc",file.name))
             },3f)
             row.part(button("حذف"){confirm("حذف کپی داخلی؟","اصل فایل باقی می‌ماند.","حذف"){

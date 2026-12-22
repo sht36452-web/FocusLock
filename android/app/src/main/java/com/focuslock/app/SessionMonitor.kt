@@ -48,6 +48,7 @@ class SessionMonitor:Service(){
     private var previousEnd=0L
     private var started=false
     private var gap=false
+    private var shownProgress=-1
     override fun onBind(i:Intent):IBinder?=null
     override fun onCreate(){
         super.onCreate()
@@ -84,16 +85,20 @@ class SessionMonitor:Service(){
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),PendingIntent.FLAG_IMMUTABLE)
         val settings=PendingIntent.getActivity(this,73,Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),PendingIntent.FLAG_IMMUTABLE)
         val end=now+left
-        if(!started || title!=current || kotlin.math.abs(end-previousEnd)>1500){
+        val progress=if(session.left()>0)((session.num("length")-session.left())*100/session.num("length").coerceAtLeast(1)).toInt().coerceIn(0,100) else -1
+        if(!started || progress!=shownProgress || title!=current || kotlin.math.abs(end-previousEnd)>1500){
             val b=Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.mark).setContentTitle(title)
                 .setContentText(if(online)"زمان تا پایان بازه فعال • باز کردن برنامه" else "تایمر ادامه دارد اما قفل قابل اتکا نیست")
                 .setOngoing(true).setOnlyAlertOnce(true).setVisibility(Notification.VISIBILITY_PRIVATE)
                 .setWhen(end).setUsesChronometer(true).setChronometerCountDown(true).setContentIntent(open)
+            if(progress>=0)b.setProgress(100,progress,false)
+            b.addAction(MotionNotice.action(this,"sources","جزوه‌ها"))
+            b.addAction(MotionNotice.action(this,"later","برای بعد"))
             if(!online)b.addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?,"تنظیمات",settings).build())
             try{startForeground(ID,b.build())}catch(e:RuntimeException){
                 failed(this);started=false;stopSelf();return
             }
-            started=true;current=title;previousEnd=end
+            started=true;shownProgress=progress;current=title;previousEnd=end
             prefs(this).edit().remove("failed").apply()
         }
         if(!online && !gap){

@@ -22,6 +22,7 @@ object Signals {
         if(!force && (!p.getBoolean(key,true)||muted(c)))return false
         if(!force && key=="block" && (now-p.getLong("blockedAt",0)) in 0L..59999L)return false
         val nm=c.getSystemService(NotificationManager::class.java)!!
+        if(key!="block"||force)MotionNotice.play(c,key,title,text)
         val id="fx_"+key
         val status=runCatching{
             if(nm.getNotificationChannel(id)==null)setup(c)
@@ -31,15 +32,25 @@ object Signals {
                 .setContentText(text).setColor(if(key=="block") Color.rgb(246,131,84) else Color.rgb(22,169,143))
                 .setStyle(Notification.BigTextStyle().bigText(text)).setContentIntent(open)
                 .setVisibility(Notification.VISIBILITY_SECRET).setAutoCancel(true)
+            MotionNotice.decorate(c,key,title,text,b)
+            b.setTimeoutAfter(if(key=="block")60000L else 1800000L)
             nm.notify(800+channels.keys.indexOf(key),b.build())
             "ارسال به اندروید"
         }.getOrDefault("خطای ارسال")
         val item=java.text.SimpleDateFormat("HH:mm",java.util.Locale.getDefault()).format(java.util.Date(now))+"  •  "+title+"  •  "+status
-        val log=p.getString("log","").orEmpty().lines().filter{it.isNotBlank()}
-        val edit=p.edit().putString("log",(listOf(item)+log).take(16).joinToString("\n"))
+        val log=history(c)
+        val edit=p.edit().putLong("logAt",now).putString("log",(listOf(item)+log).take(16).joinToString("\n"))
         if(key=="block"&&!force)edit.putLong("blockedAt",now)
         edit.apply()
         return status=="ارسال به اندروید"
+    }
+    fun history(c:Context):List<String>{
+        val p=prefs(c)
+        if(p.getBoolean("expire",true)&&System.currentTimeMillis()-p.getLong("logAt",0)>86400000L){
+            p.edit().remove("log").apply()
+            return emptyList()
+        }
+        return p.getString("log","").orEmpty().lines().filter{it.isNotBlank()}
     }
     fun blocked(c:Context){
         if(muted(c))return
@@ -47,7 +58,7 @@ object Signals {
         val n=p.getInt("count",0)+1
         p.edit().putInt("count",n).apply()
         val message=listOf("برگردیم به درس","فقط یک تمرین دیگر","این یکی برای بعد","هدف امروزت یادت هست؟")[(n-1)%4]
-        val shown=Capsule.flash(c,"◆  "+message)
+        val shown=MotionNotice.play(c,"block",message,"زمان تمرکز   •   تلاش "+n)
         val posted=send(c,"block","تلاش ورود • زمان تمرکز",message+"  |  جزوه‌ها در بخش منابع")
         if(!shown && !posted)android.widget.Toast.makeText(c,message,android.widget.Toast.LENGTH_SHORT).show()
     }

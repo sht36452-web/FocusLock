@@ -14,6 +14,8 @@ object Capsule {
     private var view:LinearLayout?=null
     private var owner:WindowManager?=null
     private var transient=false
+    private var until=0L
+    fun suspendFor(ms:Long){hide();until=SystemClock.elapsedRealtime()+ms}
     private val close=Runnable{hide()}
     fun hide(){
         h.removeCallbacks(close)
@@ -31,14 +33,23 @@ object Capsule {
         c.getSystemService(PowerManager::class.java)?.isInteractive==true &&
         c.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked==false
     fun live(c:Context,left:Long,online:Boolean){
-        if(transient)return
+        if(transient || SystemClock.elapsedRealtime()<until)return
         if(!Signals.prefs(c).getBoolean("live",false)||!allowed(c)||Signals.muted(c)){hide();return}
         val row=view
-        val title=if(online)"●  تمرکز" else "○  قطع اتصال"
-        if(row==null){display(c,title,left);return}
+        val s=Session(c)
+        val grant=if(s.passLeft()>0) s.passLeft() else 0L
+        val title=when{
+            !online->"○  قطع اتصال"
+            grant>0->"◷  فرصت درسی"
+            left<60000L->"◉  دقیقه آخر"
+            s.opt("work")>0 && s.left()>0 && Plan.pause(s.num("length")-s.left(),s.opt("work"),s.opt("rest",5))->"◎  استراحت"
+            else->"●  تمرکز"
+        }
+        val visibleTime=if(grant>0)minOf(grant,left) else left
+        if(row==null){display(c,title,visibleTime);return}
         (row.getChildAt(0) as TextView).text=title
         val clock=row.getChildAt(1) as Chronometer
-        val end=SystemClock.elapsedRealtime()+left
+        val end=SystemClock.elapsedRealtime()+visibleTime
         if(kotlin.math.abs(clock.base-end)>1200)clock.base=end
     }
     fun flash(c:Context,title:String,preview:Boolean=false):Boolean{
@@ -67,8 +78,8 @@ object Capsule {
         val lp=WindowManager.LayoutParams(-2,-2,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
             PixelFormat.TRANSLUCENT).apply{
-                gravity=Gravity.TOP or Gravity.CENTER_HORIZONTAL
-                y=dp(prefs.getInt("offset",14));alpha=.76f
+                gravity=Gravity.TOP or when(prefs.getInt("side",0)){1->Gravity.LEFT;2->Gravity.RIGHT;else->Gravity.CENTER_HORIZONTAL}
+                y=dp(prefs.getInt(if(c.resources.configuration.orientation==2)"landscape" else "offset",14));alpha=prefs.getInt("opacity",76)/100f
             }
         view=pill;owner=wm;transient=left==0L
         return runCatching{

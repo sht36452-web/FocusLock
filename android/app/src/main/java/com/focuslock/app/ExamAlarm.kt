@@ -78,10 +78,13 @@ class CalendarStore(val c:Context){
         if(!ready())return false
         val open=PendingIntent.getActivity(c,0,Intent(c,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE)
         return runCatching{
-            nm.notify(412,Notification.Builder(c,channel).setSmallIcon(R.drawable.mark)
+            MotionNotice.play(c,"study","یادآور امتحان","برای جزئیات اعلان را باز کن")
+            val b=Notification.Builder(c,channel).setSmallIcon(R.drawable.mark)
                 .setContentTitle("FocusLock • امتحان").setContentText(text)
                 .setStyle(Notification.BigTextStyle().bigText(text)).setContentIntent(open)
-                .setVisibility(Notification.VISIBILITY_SECRET).setAutoCancel(true).build())
+                .setVisibility(Notification.VISIBILITY_SECRET).setAutoCancel(true)
+            MotionNotice.decorate(c,"study","یادآور امتحان",text,b)
+            nm.notify(412,b.build())
         }.isSuccess
     }
     fun sync(deliver:Boolean){
