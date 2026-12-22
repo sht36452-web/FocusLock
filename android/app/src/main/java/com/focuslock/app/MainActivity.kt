@@ -202,7 +202,7 @@ class MainActivity: Activity() {
         header.setPadding(dp(12),0,dp(12),0)
         header.addView(ImageView(this).apply { setImageResource(R.drawable.mark) },dp(58),dp(58))
         header.part(label("FocusLock",21).apply {gravity=Gravity.RIGHT})
-        header.addView(label(if(active)"●  در حال تمرکز" else "نسخه ۴٫۳",13,mint))
+        header.addView(label(if(active)"●  در حال تمرکز" else "نسخه ۴٫۴",13,mint))
         root.addView(header)
         body=box().apply {setPadding(dp(16),0,dp(16),dp(18))}
         val scroll=ScrollView(this);viewport=scroll
@@ -326,6 +326,60 @@ class MainActivity: Activity() {
             }
         }
     }
+    private fun cards(){
+        modal("مرور فاصله‌دار"){v,_->
+            val prefs=exams.prefs
+            val keys=prefs.getStringSet("cards",emptySet()).orEmpty().toSet()
+            val now=System.currentTimeMillis()
+            val due=keys.filter{prefs.getLong("due"+it,0)<=now}
+            v.addView(label("مرور امروز "+due.size+"  •  کل کارت‌ها "+keys.size,16,mint))
+            v.addView(button("＋ سؤال یا اشتباه جدید",lilac){
+                modal("کارت جدید"){col,_->
+                    var q="";var a=""
+                    col.addView(field("درس و سؤال",""){q=it})
+                    col.addView(field("پاسخ یا نکته",""){a=it})
+                    col.addView(button("ذخیره",mint){
+                        if(q.isBlank() || a.isBlank())note("هر دو قسمت را بنویس")
+                        else{
+                            val id=java.util.UUID.randomUUID().toString()
+                            prefs.edit().putString("q"+id,q).putString("a"+id,a).putStringSet("cards",keys+id).apply()
+                            cards()
+                        }
+                    })
+                }
+            })
+            keys.sortedBy{prefs.getLong("due"+it,0)}.forEach{id->
+                val c=card()
+                val next=prefs.getLong("due"+id,0)
+                c.addView(label(prefs.getString("q"+id,"").orEmpty(),16))
+                if(next>now)c.addView(label("مرور بعدی "+date(next),13,soft))
+                c.addView(button("پاسخ و ارزیابی",night){
+                    modal("پاسخ"){col,_->
+                        col.addView(label(prefs.getString("a"+id,"").orEmpty()))
+                        fun grade(ok:Boolean){
+                            val step=if(ok)prefs.getInt("step"+id,0).coerceIn(0,3) else 0
+                            val days=listOf(1,3,7,30)[step]
+                            val key=if(ok)"correct" else "wrong"
+                            prefs.edit().putLong("due"+id,System.currentTimeMillis()+days*86400000L)
+                                .putInt("step"+id,if(ok)step+1 else 0).putInt(key,prefs.getInt(key,0)+1).apply()
+                            cards()
+                        }
+                        if(next<=now){
+                            col.addView(button("بلد بودم",mint){grade(true)})
+                            col.addView(button("مرور دوباره فردا",night){grade(false)})
+                        }
+                        col.addView(button("حذف کارت",night){
+                            confirm("حذف کارت؟","سؤال و پاسخ پاک می‌شوند.","حذف"){
+                                prefs.edit().putStringSet("cards",keys-id).remove("q"+id).remove("a"+id).remove("due"+id).remove("step"+id).apply();cards()
+                            }
+                        })
+                        col.addView(button("بازگشت"){cards()})
+                    }
+                })
+                v.addView(c)
+            }
+        }
+    }
     private fun diagnostics(){
         modal("بررسی پیش از شروع"){v,_->
             val power=getSystemService(PowerManager::class.java)!!
@@ -365,6 +419,7 @@ class MainActivity: Activity() {
             v.addView(label("برنامه‌های انتخاب‌شده در «قفل‌ها» هنگام ثبت ذخیره می‌شوند. هشدارها ممکن است در حالت صرفه‌جویی باتری دیر برسند.",13,soft))
             v.addView(button("آزمون یک دقیقه‌ای و بررسی باتری",night){diagnostics()})
             v.addView(button("＋  ثبت امتحان",mint){editExam()})
+            v.addView(button("مرور اشتباهات",night){cards()})
             v.addView(button("برنامه جبرانی • از همین لحظه",lilac){plan()})
             v.addView(button("انتخاب برنامه‌ها • "+selected.size,night){show(1)})
             v.addView(button("باز کردن کتابخانه جزوه‌ها",night){show(2)})
@@ -527,6 +582,7 @@ class MainActivity: Activity() {
     private fun catalog(study:Boolean) {
         put(label(if(study)"منابع درسی" else "برنامه‌های مزاحم",22))
         if(study) {
+            put(button("فلش‌کارت و دفتر اشتباهات",mint){cards()})
             library()
             if(s.opt("closed")==1){put(label("دسترسی موقت خاموش است"));return}
             put(label("برای دیدن جزوه، هر برنامهٔ بسته را همین‌جا انتخاب کن. در این مدت تمام بخش‌های همان برنامه باز می‌شوند. برنامه‌های آزاد نیاز به سهمیه ندارند.",14,soft))
