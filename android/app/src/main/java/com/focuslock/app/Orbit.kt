@@ -11,6 +11,15 @@ class Orbit(ctx:Context,val accent:Int,val secondary:Int,val motion:Boolean):Vie
     private val pen=Paint(Paint.ANTI_ALIAS_FLAG)
     private val start=SystemClock.uptimeMillis()
     private val stars=java.util.Random(43).let { r->FloatArray(216){r.nextFloat()} }
+    private val wave=Path()
+    private val sweep=SweepGradient(0f,0f,intArrayOf(accent,secondary,accent),null)
+    private var glow:Shader?=null
+    override fun onSizeChanged(w:Int,h:Int,oldw:Int,oldh:Int){
+        super.onSizeChanged(w,h,oldw,oldh)
+        val x=w/2f;val y=h/2f;val r=min(x,y)*.82f
+        glow=if(r>0)RadialGradient(x,y,r*1.52f,intArrayOf(0xff11162c.toInt(),0xff1a2440.toInt(),(accent and 0xffffff) or 0x32000000,0),floatArrayOf(0f,.59f,.69f,1f),Shader.TileMode.CLAMP) else null
+    }
+    override fun onWindowFocusChanged(hasWindowFocus:Boolean){super.onWindowFocusChanged(hasWindowFocus);if(hasWindowFocus)invalidate()}
     override fun onDraw(c:Canvas){
         val x=width/2f
         val y=height/2f
@@ -19,7 +28,7 @@ class Orbit(ctx:Context,val accent:Int,val secondary:Int,val motion:Boolean):Vie
         val t=if(motion)(SystemClock.uptimeMillis()-start)/1000f else 2f
         val a=pen
         a.style=Paint.Style.FILL
-        a.shader=RadialGradient(x,y,r*1.52f,intArrayOf(0xff11162c.toInt(),0xff1a2440.toInt(),(accent and 0xffffff) or 0x32000000,0),floatArrayOf(0f,.59f,.69f,1f),Shader.TileMode.CLAMP)
+        a.shader=glow
         c.drawRect(0f,0f,width.toFloat(),height.toFloat(),a)
         a.shader=null
         for(i in stars.indices step 3){
@@ -29,7 +38,7 @@ class Orbit(ctx:Context,val accent:Int,val secondary:Int,val motion:Boolean):Vie
             c.drawCircle(u,v,(.003f+.009f*stars[i+2])*r,a)
         }
         for(k in 0..2) {
-            val path=Path()
+            val path=wave;path.rewind()
             path.moveTo(0f,height.toFloat())
             for(j in 0..80){
                 val u=j/80f
@@ -50,7 +59,7 @@ class Orbit(ctx:Context,val accent:Int,val secondary:Int,val motion:Boolean):Vie
         a.style=Paint.Style.STROKE;a.strokeWidth=r*.052f;a.strokeCap=Paint.Cap.ROUND
         a.color=0xff344161.toInt();c.drawCircle(0f,0f,r,a)
         c.rotate(-90f)
-        a.shader=SweepGradient(0f,0f,intArrayOf(accent,secondary,accent),null)
+        a.shader=sweep
         val deg=360f*progress*(1f-(1f-min(1f,t*1.45f)).pow(3))
         c.drawArc(-r,-r,r,r,0f,deg,false,a);a.shader=null
         a.style=Paint.Style.FILL;c.rotate(deg)
@@ -58,6 +67,6 @@ class Orbit(ctx:Context,val accent:Int,val secondary:Int,val motion:Boolean):Vie
         a.color=Color.WHITE;c.drawCircle(r,0f,r*.045f,a)
         c.rotate(t*12f);a.color=secondary;c.drawCircle(0f,r*1.12f,r*.025f,a)
         c.restore()
-        if(motion && isShown)postInvalidateDelayed(33)
+        if(motion && isShown && windowVisibility==VISIBLE && hasWindowFocus())postInvalidateDelayed(66)
     }
 }

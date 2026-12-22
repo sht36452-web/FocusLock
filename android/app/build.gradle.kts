@@ -23,13 +23,16 @@ android {
         }
         buildTypes.getByName("release").signingConfig = persistent
     }
+    testOptions { unitTests.isIncludeAndroidResources = true }
     defaultConfig {
-        applicationId = "com.focuslock.app.preview7"
+        applicationId = "com.focuslock.app.preview71"
         minSdk = 26
         targetSdk = 35
-        versionCode = 15
-        versionName = "7.0"
+        versionCode = 16
+        versionName = "7.1"
     }
 }
 
-dependencies { testImplementation("junit:junit:4.13.2") }
+dependencies {
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("junit:junit:4.13.2") }

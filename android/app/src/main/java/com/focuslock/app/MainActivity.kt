@@ -22,6 +22,9 @@ import android.view.inputmethod.InputMethodManager
 class MainActivity: Activity() {
     private val s by lazy { Session(this) }
     private val selected=linkedSetOf<String>()
+    private val worker=java.util.concurrent.Executors.newSingleThreadExecutor()
+    private var loaded=false
+    private val games=mutableSetOf<String>()
     private val apps=linkedMapOf<String,String>()
     private val handler=Handler(Looper.getMainLooper())
     private var page=0
@@ -67,7 +70,7 @@ class MainActivity: Activity() {
     private fun put(v:View) {
         body.addView(v,LinearLayout.LayoutParams(-1,-2).apply { setMargins(0,dp(4),0,dp(4)) })
     }
-    private fun card()=box().apply { background=shape(panel,24);setPadding(dp(12),dp(10),dp(12),dp(10));put(this) }
+    private fun card()=box().apply { background=shape(panel,24);setPadding(dp(12),dp(10),dp(12),dp(10)) }
     private fun time(ms:Long):String {
         val n=(ms+999)/1000
         return String.format(Locale.US,"%02d:%02d:%02d",n/3600,n/60%60,n%60)
@@ -156,20 +159,8 @@ class MainActivity: Activity() {
     }
     override fun onCreate(state:Bundle?) {
         super.onCreate(state);exams.sync(true)
-        val pm=packageManager
-        val safe=mutableSetOf<String?>(packageName,"com.android.settings","com.android.systemui","com.focuslock.app",
-            getSystemService(TelecomManager::class.java)?.defaultDialerPackage,
-            Intent(Settings.ACTION_SETTINGS).resolveActivity(pm)?.packageName,
-            Intent(Intent.ACTION_DIAL).resolveActivity(pm)?.packageName)
-        pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),0)
-            .forEach { safe.add(it.activityInfo.packageName) }
-        pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0)
-            .filter { it.activityInfo.packageName !in safe }
-            .sortedBy { it.loadLabel(pm).toString().lowercase() }
-            .forEach { apps[it.activityInfo.packageName]=it.loadLabel(pm).toString() }
         selected.addAll(if(s.p.contains("blocked")) s.set("blocked") else
             setOf("com.instagram.android","com.google.android.youtube","org.telegram.messenger","org.telegram.messenger.web"))
-        selected.retainAll(apps.keys)
         length=(s.num("length")/60000).toInt().takeIf { it in 1..10080 } ?: 50
         goal=s.str("goal");limit=s.p.getInt("limit",5)
         if(state!=null) {
@@ -177,7 +168,41 @@ class MainActivity: Activity() {
             goal=state.getString("goal").orEmpty()
             selected.clear();selected.addAll(state.getStringArrayList("selected").orEmpty())
         }
-        show(page)
+        setContentView(label("در حال آماده‌سازی فهرست برنامه‌ها…",16,mint).apply{
+            setBackgroundColor(night);gravity=Gravity.CENTER
+        })
+        worker.execute{
+            val entries=runCatching{
+                val pm=packageManager
+                val safe=mutableSetOf<String?>(packageName,"com.android.settings","com.android.systemui","com.focuslock.app","com.focuslock.app.preview7",
+                    runCatching{getSystemService(TelecomManager::class.java)?.defaultDialerPackage}.getOrNull(),
+                    Intent(Settings.ACTION_SETTINGS).resolveActivity(pm)?.packageName,
+                    Intent(Intent.ACTION_DIAL).resolveActivity(pm)?.packageName)
+                pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),0)
+                    .forEach { safe.add(it.activityInfo.packageName) }
+                pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0)
+                    .filter { it.activityInfo.packageName !in safe }.distinctBy { it.activityInfo.packageName }
+                    .map { r->
+                        val pkg=r.activityInfo.packageName
+                        Triple(pkg,runCatching{r.loadLabel(pm).toString()}.getOrDefault(pkg),
+                            r.activityInfo.applicationInfo.category==android.content.pm.ApplicationInfo.CATEGORY_GAME)
+                    }.sortedBy{it.second.lowercase()}
+            }
+            handler.post{
+                if(isFinishing||isDestroyed)return@post
+                entries.getOrDefault(emptyList()).forEach{(pkg,name,game)->apps[pkg]=name;if(game)games.add(pkg)}
+                selected.retainAll(apps.keys)
+                loaded=true
+                show(page)
+                if(entries.isFailure)note("فهرست برنامه‌ها در دسترس نیست. دوباره برنامه را باز کن.")
+            }
+        }
+    }
+    override fun onDestroy(){
+        sheet?.dismiss()
+        worker.shutdownNow()
+        handler.removeCallbacksAndMessages(null)
+        super.onDestroy()
     }
     override fun onSaveInstanceState(out:Bundle) {
         super.onSaveInstanceState(out)
@@ -186,8 +211,8 @@ class MainActivity: Activity() {
     }
     private val tick=object:Runnable {
         override fun run() {
-            if(active!=(s.left()>0)) show(0) else refresh()
-            handler.postDelayed(this,500)
+            if(loaded){if(active!=(s.left()>0)) show(0) else refresh()}
+            handler.postDelayed(this,1000)
         }
     }
     override fun onResume(){super.onResume();handler.post(tick)}
@@ -209,7 +234,7 @@ class MainActivity: Activity() {
         header.setPadding(dp(12),0,dp(12),0)
         header.addView(ImageView(this).apply { setImageResource(R.drawable.mark) },dp(58),dp(58))
         header.part(label("FocusLock",21).apply {gravity=Gravity.RIGHT})
-        header.addView(label(if(active)"●  در حال تمرکز" else "نسخه ۷ آزمایشی",13,mint))
+        header.addView(label(if(active)"●  در حال تمرکز" else "نسخه ۷٫۱",13,mint))
         root.addView(header)
         body=box().apply {setPadding(dp(16),0,dp(16),dp(18))}
         val scroll=ScrollView(this);viewport=scroll
@@ -745,7 +770,7 @@ class MainActivity: Activity() {
         var previousSecond=-1L
         val dial=Orbit(this,mint,lilac,motion)
         val clock=label("",29).apply { gravity=Gravity.CENTER;typeface=Typeface.MONOSPACE; textDirection=View.TEXT_DIRECTION_LTR }
-        val hero=card()
+        val hero=card().also { put(it) }
         hero.background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(Color.rgb(37,47,78),panel)).apply {cornerRadius=dp(26).toFloat()}
         hero.addView(label(if(active) s.str("goal").ifBlank{"مطالعه"} else "برای چه مدت تمرکز می‌کنی؟",18).apply {gravity=Gravity.CENTER})
         val face=FrameLayout(this)
@@ -850,16 +875,30 @@ class MainActivity: Activity() {
         val count=label("",14,soft)
         val rows=box()
         var query=""
+        var offset=0
+        val icons=android.util.LruCache<String,android.graphics.drawable.Drawable>(36)
         fun draw() {
+            if(isDestroyed||isFinishing||worker.isShutdown)return
             rows.removeAllViews()
             val keys=if(active) fixed else selected
             fun update() { count.text=" ${keys.size} برنامهٔ انتخاب‌شده"+if(active)"  •  ثابت تا پایان جلسه" else "" }
             update()
-            apps.filter { (pkg,name)->(!active || pkg in fixed) && (name.contains(query,true)||pkg.contains(query,true)) }
-                .forEach { (pkg,name)->
+            val matches=apps.filter { (pkg,name)->(!active || pkg in fixed) && (name.contains(query,true)||pkg.contains(query,true)) }
+                .toList()
+            if(offset>=matches.size)offset=0
+            matches.drop(offset).take(18).forEach { (pkg,name)->
                     val row=box(true).apply { setPadding(dp(10),dp(7),dp(10),dp(7));background=shape(panel,16) }
                     val icon=ImageView(this)
-                    runCatching { icon.setImageDrawable(packageManager.getApplicationIcon(pkg)) }
+                    val existing=icons.get(pkg)
+                    if(existing!=null)icon.setImageDrawable(existing)
+                    else worker.execute{
+                        val art=runCatching{packageManager.getApplicationIcon(pkg)}.getOrNull()
+                        if(art!=null)handler.post{
+                            if(!isDestroyed && row.parent===rows && rows.isAttachedToWindow){
+                                icons.put(pkg,art);icon.setImageDrawable(art)
+                            }
+                        }
+                    }
                     row.addView(icon,dp(37),dp(37))
                     row.part(label(name,15).apply {maxLines=2;gravity=Gravity.RIGHT})
                     if(study) row.addView(button("  ورود  ",mint){open(pkg,name)})
@@ -879,6 +918,13 @@ class MainActivity: Activity() {
                     }
                     rows.addView(row,LinearLayout.LayoutParams(-1,-2).apply {bottomMargin=dp(6)})
                 }
+            if(matches.size>18){
+                val nav=box(true)
+                if(offset>0)nav.part(button("قبلی",night){offset-=18;draw();viewport?.scrollTo(0,0)})
+                nav.part(label((offset/18+1).toString()+" / "+((matches.size+17)/18),13,mint))
+                if(offset+18<matches.size)nav.part(button("بعدی",night){offset+=18;draw();viewport?.scrollTo(0,0)})
+                rows.addView(nav,0)
+            }
             if(rows.childCount==0) rows.addView(label("برنامه‌ای پیدا نشد",15,soft))
         }
         if(!active) {
@@ -896,7 +942,7 @@ class MainActivity: Activity() {
                 note("${found.size} مرورگر شناسایی شد. کل مرورگر بسته می‌شود.")
             })
             group.part(button("بازی‌ها +"){
-                val games=apps.keys.filter {runCatching {packageManager.getApplicationInfo(it,0).category==android.content.pm.ApplicationInfo.CATEGORY_GAME}.getOrDefault(false)}
+
                 selected.addAll(games)
                 s.p.edit().putStringSet("blocked",selected.toSet()).apply();draw()
                 note("${games.size} بازی شناسایی شد")
@@ -904,7 +950,8 @@ class MainActivity: Activity() {
             put(group)
             put(button("ذخیره یا بازیابی فهرست‌ها",lilac){profiles()})
         }
-        put(field("جست‌وجوی برنامه…",""){query=it.trim();draw()})
+        val search=Runnable{if(rows.isAttachedToWindow)draw()}
+        put(field("جست‌وجوی برنامه…",""){query=it.trim();offset=0;handler.removeCallbacks(search);handler.postDelayed(search,220)})
         put(count);put(rows);draw()
     }
     private fun open(pkg:String,name:String) {
@@ -943,7 +990,7 @@ class MainActivity: Activity() {
         val sum=s.num("total")/60000
         val today=s.num("done"+s.day())/60000
         val target=s.opt("target",120)
-        val goalCard=card()
+        val goalCard=card().also { put(it) }
         goalCard.addView(label("امروز   •   $today از $target دقیقه",18,mint))
         val strip=box(true)
         repeat(12){i->strip.part(View(this).apply {minimumHeight=dp(12);background=shape(if(today*12>i*target)mint else night)})}
@@ -952,7 +999,7 @@ class MainActivity: Activity() {
         goalCard.addView(label("${s.num("attempts")} ورود مسدود   •   ${s.num("cancelled")} خروج زودهنگام",14,soft))
         val streak=(0..364).takeWhile {s.num("done"+s.day(-it))>0}.size
         goalCard.addView(label("$streak روز متوالی تا امروز",15,lilac))
-        val header=card()
+        val header=card().also { put(it) }
         header.addView(label("${s.num("count")} جلسهٔ کامل",21,mint))
         header.addView(label("${s.num("passes")} نوبت دسترسی درسی از ابتدا",15,soft))
         put(label("زمان جلسات کامل در هفت روز اخیر",17))
