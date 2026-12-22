@@ -6,21 +6,30 @@ import android.view.accessibility.AccessibilityEvent
 import android.widget.Toast
 
 class FocusAccessibilityService : AccessibilityService() {
-    companion object { @Volatile var connected=false }
+    companion object { @Volatile var connected=false; var recheck:(()->Unit)?=null }
     private val s by lazy { Session(this) }
     private val handler=Handler(Looper.getMainLooper())
     private var foreground=""
     private val check=Runnable { enforce() }
+    private val exams by lazy { CalendarStore(this) }
+    private var protectedIds=setOf<String>()
+    private val hits=mutableListOf<Long>()
+    private var warned=-1800000L
     private var last=-2000L
     private val pulse=object:Runnable {
         override fun run(){
             val was=s.left()>0
             s.schedule()
-            if(!was && s.left()>0) enforce()
-            handler.postDelayed(this,30000L)
+            val now=System.currentTimeMillis()
+            val list=exams.all()
+            val ids=list.filter{it.live(now)}.map{it.id}.toSet()
+            if(ids!=protectedIds || (!was && s.left()>0)) enforce()
+            protectedIds=ids
+            val next=list.map{it.from}.filter{it>now}.minOrNull()
+            handler.postDelayed(this,((next?: (now+30000))-now).coerceIn(100L,30000L))
         }
     }
-    override fun onServiceConnected(){super.onServiceConnected();connected=true;handler.removeCallbacks(pulse);handler.post(pulse)}
+    override fun onServiceConnected(){super.onServiceConnected();connected=true;recheck={handler.removeCallbacks(pulse);handler.post(pulse);enforce()};handler.removeCallbacks(pulse);handler.post(pulse)}
     override fun onAccessibilityEvent(event:AccessibilityEvent?) {
         if(event?.eventType!=AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg=event.packageName?.toString() ?: return
@@ -31,7 +40,27 @@ class FocusAccessibilityService : AccessibilityService() {
     }
     private fun enforce() {
         handler.removeCallbacks(check)
-        if(s.left()==0L || foreground==packageName || foreground !in s.set("session_blocked")) return
+        if(foreground==packageName || foreground.isBlank()) return
+        val now=System.currentTimeMillis()
+        val rules=Exams.blocked(exams.all(),now,foreground)
+        if(rules.isNotEmpty()){
+            val ms=SystemClock.elapsedRealtime()
+            if(ms-last<500L){handler.postDelayed(check,501L-(ms-last));return}
+            last=ms
+            val e=rules.first()
+            val key="hits_"+e.id
+            exams.prefs.edit().putInt(key,exams.prefs.getInt(key,0)+1).apply()
+            hits.removeAll{ms-it>600000L}
+            hits.add(ms)
+            val repeat=hits.size>=3 && ms-warned>=1800000L
+            val text=if(repeat)"پنج دقیقه مرور کن • "+e.name else "بازه امتحان • "+e.name+" | منابع در FocusLock"
+            performGlobalAction(GLOBAL_ACTION_HOME)
+            foreground=""
+            Toast.makeText(this,text,Toast.LENGTH_SHORT).show()
+            if(repeat && exams.all().none{now>=it.at && now<it.end}){warned=ms;exams.alert(text)}
+            return
+        }
+        if(s.left()==0L || foreground !in s.set("session_blocked")) return
         if(Rules.allowed(foreground,s.str("pass"),s.now(),s.num("until"),s.num("end"))) {
             handler.postDelayed(check,s.passLeft().coerceIn(1L,1000L))
             return
@@ -47,5 +76,5 @@ class FocusAccessibilityService : AccessibilityService() {
         Toast.makeText(this,"زمان تمرکز است • برای جزوه از FocusLock دسترسی بگیر",Toast.LENGTH_SHORT).show()
     }
     override fun onInterrupt() {}
-    override fun onDestroy() { connected=false; handler.removeCallbacksAndMessages(null); super.onDestroy() }
+    override fun onDestroy() { connected=false; recheck=null; handler.removeCallbacksAndMessages(null); super.onDestroy() }
 }

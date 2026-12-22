@@ -148,7 +148,7 @@ class MainActivity: Activity() {
         }
     }
     override fun onCreate(state:Bundle?) {
-        super.onCreate(state)
+        super.onCreate(state);exams.sync(true)
         val pm=packageManager
         val safe=mutableSetOf<String?>(packageName,"com.android.settings","com.android.systemui",
             getSystemService(TelecomManager::class.java)?.defaultDialerPackage,
@@ -202,7 +202,7 @@ class MainActivity: Activity() {
         header.setPadding(dp(12),0,dp(12),0)
         header.addView(ImageView(this).apply { setImageResource(R.drawable.mark) },dp(58),dp(58))
         header.part(label("FocusLock",21).apply {gravity=Gravity.RIGHT})
-        header.addView(label(if(active)"●  در حال تمرکز" else "نسخه ۳",13,mint))
+        header.addView(label(if(active)"●  در حال تمرکز" else "نسخه ۴",13,mint))
         root.addView(header)
         body=box().apply {setPadding(dp(16),0,dp(16),dp(18))}
         val scroll=ScrollView(this);viewport=scroll
@@ -234,7 +234,93 @@ class MainActivity: Activity() {
         body.alpha=0.25f;body.translationY=dp(9).toFloat()
         body.animate().translationY(0f).alpha(1f).setDuration(220).start()
     }
+    private val exams by lazy { CalendarStore(this) }
+    private fun date(ms:Long)=android.icu.text.SimpleDateFormat("yyyy/MM/dd  HH:mm",Locale("fa","IR","")).apply {
+        calendar=android.icu.util.Calendar.getInstance(android.icu.util.ULocale("fa_IR@calendar=persian"))
+    }.format(java.util.Date(ms))
+
+    private fun examHub(){
+        modal("محافظ امتحان"){v,d->
+            val now=System.currentTimeMillis()
+            v.addView(label(if(enabled())"● سرویس متصل است" else "سرویس قطع است • محدودیت اجرا نمی‌شود",15,mint))
+            if(!enabled())v.addView(button("فعال کردن دسترس‌پذیری",night){permissions()})
+            v.addView(button(if(exams.ready())"ارسال اعلان آزمایشی" else "اعلان خاموش است • فعال‌سازی",night){
+                if(Build.VERSION.SDK_INT>=33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0)
+                    requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"),41)
+                else if(!exams.ready()) startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,packageName))
+                else note(if(exams.alert("آزمایش یادآور امتحان"))"دریافت اعلان را بررسی کن" else "ارسال ناموفق")
+            })
+            v.addView(label("برنامه‌های انتخاب‌شده در «قفل‌ها» هنگام ثبت ذخیره می‌شوند. هشدارها ممکن است در حالت صرفه‌جویی باتری دیر برسند.",13,soft))
+            v.addView(button("＋  ثبت امتحان",mint){editExam()})
+            v.addView(button("انتخاب برنامه‌ها • "+selected.size,night){show(1)})
+            v.addView(button("باز کردن کتابخانه جزوه‌ها",night){show(2)})
+            val all=exams.all()
+            all.forEach{e->
+                val live=e.live(now)
+                val c=card()
+                c.addView(label(e.name+"  •  "+when{live->"بازه فعال";now>=e.end->"تمام شده";else->"پیش رو"},17,mint))
+                c.addView(label(date(e.at)+"  •  "+e.duration+" دقیقه"))
+                c.addView(label("محدودیت از "+date(e.from)+" تا "+date(e.end),13,soft))
+                c.addView(label(e.apps.joinToString("، "){apps[it]?:it},13))
+                c.addView(label("تلاش ورود  "+exams.prefs.getInt("hits_"+e.id,0),13,soft))
+                if(now<e.from)c.addView(button("ویرایش زمان و درس",night){editExam(e)})
+                c.addView(button(if(live)"خروج ضروری از این محدودیت" else "حذف امتحان",night){
+                    confirm("حذف "+e.name+"؟","هشدارها و محدودیت همین امتحان حذف می‌شوند. جلسه‌های دیگر ادامه دارند.","تأیید حذف"){
+                        exams.save(exams.all().filterNot{it.id==e.id});examHub()
+                    }
+                })
+                v.addView(c)
+            }
+        }
+    }
+    private fun editExam(old:Exam?=null){
+        val whenAt=java.util.Calendar.getInstance().apply{
+            if(old==null){add(5,1);set(11,9);set(12,0);set(13,0);set(14,0)}else timeInMillis=old.at
+        }
+        var name=old?.name?:""
+        var duration=old?.duration?:90
+        var hours=old?.before?:12
+        var trip=old?.trip?:45
+        val chosen=old?.apps?:selected.toSet()
+        fun form(){
+            modal("زمان امتحان • شمسی"){v,d->
+                v.addView(field("نام درس",name){name=it.take(60)})
+                val read=label(date(whenAt.timeInMillis),21,mint)
+                v.addView(read)
+                val line=box(true)
+                for(n in listOf(-7,-1,1,7))line.part(button((if(n>0)"+" else "")+n+" روز",night){whenAt.add(5,n);read.text=date(whenAt.timeInMillis)})
+                v.addView(line)
+                fun number(title:String,current:Int,min:Int,max:Int,change:(Int)->Unit){
+                    v.addView(button(title+"   •   "+current,night){digits(title,min,max){change(it.toInt());form()}})
+                }
+                number("ساعت",whenAt.get(11),0,23){whenAt.set(11,it)}
+                number("دقیقه",whenAt.get(12),0,59){whenAt.set(12,it)}
+                number("مدت امتحان به دقیقه",duration,1,720){duration=it}
+                number("چند ساعت قبل محدود شود؟",hours,1,168){hours=it}
+                number("زمان مسیر به دقیقه",trip,0,300){trip=it}
+                v.addView(label("هشدارهای ۲۴ ساعت، ۲ ساعت و ۳۰ دقیقه قبل + شروع محدودیت و حرکت. زمان‌های گذشته رد می‌شوند.",13,soft))
+                v.addView(button("بازبینی و ثبت",mint){
+                    val e=Exam(old?.id?:java.util.UUID.randomUUID().toString(),name.trim(),whenAt.timeInMillis,duration,hours,trip,chosen)
+                    val now=System.currentTimeMillis()
+                    when{
+                        name.isBlank()->note("نام درس را بنویس")
+                        e.at<=now->note("زمان آینده را انتخاب کن")
+                        chosen.isEmpty()->note("اول از قفل‌ها برنامه انتخاب کن")
+                        old!=null && now>=old.from->note("زمان ویرایش تمام شده")
+                        else->confirm("ثبت "+e.name+"؟","آزمون "+date(e.at)+"\nمحدودیت از "+date(e.from)+" تا "+date(e.end)+"\n"+chosen.joinToString("، "){apps[it]?:it}+"\nمجوز عادی جلسه این محدودیت را لغو نمی‌کند. برنامه‌های ضروری را بررسی کن."+if(enabled())"" else "\nهشدار • سرویس خاموش است","ثبت"){
+                            exams.save(exams.all().filterNot{it.id==e.id}+e)
+                            examHub()
+                        }
+                    }
+                })
+            }
+        }
+        form()
+    }
     private fun home() {
+        val examCard=button("محافظ امتحان",lilac){examHub()}
+        put(examCard)
+        var previousSecond=-1L
         val dial=Orbit(this,mint,lilac,motion)
         val clock=label("",29).apply { gravity=Gravity.CENTER;typeface=Typeface.MONOSPACE; textDirection=View.TEXT_DIRECTION_LTR }
         val hero=card()
@@ -283,6 +369,12 @@ class MainActivity: Activity() {
             if(s.opt("closed")==0)put(label("هر ۶۰ دقیقه دو نوبت مشترک برای همهٔ منابع، با ۱۰ دقیقه فاصله پس از هر نوبت. زمان از لحظهٔ تأیید حساب می‌شود.",13,soft))
         }
         refresh={
+            val current=System.currentTimeMillis()
+            if(current/1000!=previousSecond){
+                previousSecond=current/1000
+                val e=exams.all().firstOrNull{it.end>current}
+                examCard.text=if(e==null)"محافظ امتحان    ＋    ثبت آزمون" else e.name+"  •  "+(if(current>=e.at)"در حال برگزاری" else time(e.at-current))+"\n"+(if(!enabled())"سرویس خاموش" else if(e.live(current))"محدودیت فعال" else "شروع محدودیت "+date(e.from))+(if(exams.ready())"" else " • اعلان خاموش")
+            }
             val left=if(active)s.left() else length*60000L
             clock.text=time(left)
             dial.progress=if(active)(left.toFloat()/s.num("length").coerceAtLeast(1)).coerceIn(0f,1f) else 1f
