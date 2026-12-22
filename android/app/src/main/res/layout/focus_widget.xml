@@ -1,0 +1,10 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:background="#111A31" android:layoutDirection="rtl" android:gravity="center" android:padding="8dp" android:orientation="vertical">
+<TextView android:id="@+id/widget_heading" android:textColor="#7AF3D7" android:textStyle="bold" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="FocusLock" android:textSize="14sp"/>
+<Chronometer android:id="@+id/widget_time" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#FFFFFF" android:textSize="21sp" android:countDown="true"/>
+<TextView android:id="@+id/widget_today" android:textColor="#CFD7F3" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="13sp"/>
+<LinearLayout android:layout_width="match_parent" android:layout_height="40dp" android:gravity="center">
+<TextView android:id="@+id/widget_home" android:text="تمرکز" android:gravity="center" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:textColor="#A5F0E7" android:textSize="13sp"/>
+<TextView android:id="@+id/widget_exam" android:text="آزمون" android:gravity="center" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:textColor="#A5F0E7" android:textSize="13sp"/>
+<TextView android:id="@+id/widget_cards" android:text="مرور" android:gravity="center" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:textColor="#A5F0E7" android:textSize="13sp"/>
+<TextView android:id="@+id/widget_stats" android:text="آمار" android:gravity="center" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:textColor="#A5F0E7" android:textSize="13sp"/>
+</LinearLayout></LinearLayout>

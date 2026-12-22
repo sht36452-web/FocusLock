@@ -7,6 +7,7 @@ import org.json.*
 class ExamAlarm:BroadcastReceiver(){
     override fun onReceive(c:Context,i:Intent){
         val x=CalendarStore(c)
+        FocusWidget.refresh(c)
         x.sync(i.action=="com.focuslock.app.EXAM")
         FocusAccessibilityService.recheck?.invoke()
         SessionMonitor.refresh(c)
@@ -70,6 +71,7 @@ class CalendarStore(val c:Context){
         prefs.edit().putString("list",a.toString()).apply()
         nm.cancel(412)
         sync(false)
+        FocusWidget.refresh(c)
         SessionMonitor.refresh(c)
         FocusAccessibilityService.recheck?.invoke()
     }

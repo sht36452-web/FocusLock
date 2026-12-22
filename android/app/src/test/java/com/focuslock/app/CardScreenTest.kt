@@ -13,6 +13,27 @@ import android.app.Dialog
 @Config(sdk=[35])
 @LooperMode(LooperMode.Mode.PAUSED)
 class CardScreenTest {
+    @Test fun backupRoundTrip(){
+        val c=org.robolectric.RuntimeEnvironment.getApplication()
+        val p=CalendarStore(c).prefs
+        val id=java.util.UUID.randomUUID().toString()
+        p.edit().putStringSet("cards",setOf(id)).putString("q"+id,"زاویه").putString("a"+id,"جواب").apply()
+        val db=CalendarStore(c)
+        db.save(listOf(Exam(java.util.UUID.randomUUID().toString(),"درس",System.currentTimeMillis()+3600000,60,1,0,setOf("app"))))
+        val snapshot=StudyBackup.snapshot(c)
+        val secret="example-only".toCharArray()
+        val bytes=StudyBackup.seal(snapshot.toString().toByteArray(),secret)
+        val restored=org.json.JSONObject(String(StudyBackup.open(bytes,secret)))
+        p.edit().clear().apply()
+        assertEquals(2,StudyBackup.merge(c,restored))
+        assertEquals(0,StudyBackup.merge(c,restored))
+        assertEquals("زاویه",p.getString("q"+id,""))
+        assertTrue(db.records().single().paused)
+        assertTrue(db.records().single().apps.isEmpty())
+        assertTrue(runCatching{StudyBackup.open(bytes,"other-passphrase".toCharArray())}.isFailure)
+        val view=android.widget.RemoteViews(c.packageName,R.layout.focus_widget).apply(c,android.widget.FrameLayout(c))
+        assertNotNull(view.findViewById<android.widget.Chronometer>(R.id.widget_time))
+    }
     @Test fun motionNotificationAndRoutes(){
         val controller=Robolectric.buildActivity(MainActivity::class.java).setup()
         val a=controller.get()
@@ -102,7 +123,7 @@ class CardScreenTest {
         val sheet=a.javaClass.getDeclaredField("sheet").apply{isAccessible=true}
         repeat(2){
             show.invoke(a,0)
-            for(name in listOf("examHub","cards","effects","later","courseBook","triangle")){
+            for(name in listOf("examHub","cards","effects","later","courseBook","triangle","backupMenu")){
                 a.javaClass.getDeclaredMethod(name).apply{isAccessible=true}.invoke(a)
                 val d=sheet.get(a) as Dialog
                 assertTrue(d.isShowing)

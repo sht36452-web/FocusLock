@@ -174,7 +174,7 @@ class MainActivity: Activity() {
         worker.execute{
             val entries=runCatching{
                 val pm=packageManager
-                val safe=mutableSetOf<String?>(packageName,"com.android.settings","com.android.systemui","com.focuslock.app","com.focuslock.app.preview7","com.focuslock.app.preview71","com.focuslock.app.preview72","com.focuslock.app.preview73",
+                val safe=mutableSetOf<String?>(packageName,"com.android.settings","com.android.systemui","com.focuslock.app","com.focuslock.app.preview7","com.focuslock.app.preview71","com.focuslock.app.preview72","com.focuslock.app.preview73","com.focuslock.app.preview74",
                     runCatching{getSystemService(TelecomManager::class.java)?.defaultDialerPackage}.getOrNull(),
                     Intent(Settings.ACTION_SETTINGS).resolveActivity(pm)?.packageName,
                     Intent(Intent.ACTION_DIAL).resolveActivity(pm)?.packageName)
@@ -218,7 +218,7 @@ class MainActivity: Activity() {
         }
     }
     override fun onResume(){super.onResume();MotionNotice.enter(this);SessionMonitor.refresh(this);handler.post(tick)}
-    override fun onPause(){MotionNotice.exit(this);calmDialog?.dismiss();handler.removeCallbacks(tick);super.onPause()}
+    override fun onPause(){MotionNotice.exit(this);FocusWidget.refresh(this);calmDialog?.dismiss();handler.removeCallbacks(tick);super.onPause()}
     override fun onNewIntent(incoming:Intent){
         super.onNewIntent(incoming)
         setIntent(incoming)
@@ -228,6 +228,9 @@ class MainActivity: Activity() {
         val dest=i.getStringExtra("screen");i.removeExtra("screen")
         sheet?.dismiss()
         when(dest){
+            "home"->show(0)
+            "cards"->cards()
+            "exam"->examHub()
             "stats"->show(3)
             "sources"->show(2)
             "later"->later()
@@ -270,7 +273,7 @@ class MainActivity: Activity() {
         header.setPadding(dp(12),0,dp(12),0)
         header.addView(ImageView(this).apply { setImageResource(R.drawable.mark) },dp(58),dp(58))
         header.part(label("FocusLock",21).apply {gravity=Gravity.RIGHT})
-        header.addView(label(if(active)"●  در حال تمرکز" else "نسخه ۷٫۴",13,mint))
+        header.addView(label(if(active)"●  در حال تمرکز" else "نسخه ۷٫۵",13,mint))
         root.addView(header)
         body=box().apply {setPadding(dp(16),0,dp(16),dp(18))}
         val scroll=ScrollView(this);viewport=scroll
@@ -1002,7 +1005,7 @@ class MainActivity: Activity() {
                 if(!enabled())permissions() else diagnostics()
             })
             v.addView(button("تنظیمات دسترس‌پذیری",night){permissions()})
-            v.addView(label("اگر مجوز روشن است ولی وصل نمی‌شود، سرویس نسخه ۷٫۴ را در تنظیمات یک بار خاموش و روشن کن.",13,soft))
+            v.addView(label("اگر مجوز روشن است ولی وصل نمی‌شود، سرویس نسخه ۷٫۵ را در تنظیمات یک بار خاموش و روشن کن.",13,soft))
             val events=listOf("connected" to "آخرین اتصال","lost" to "آخرین قطع مشاهده‌شده","removed" to "آخرین حذف از برنامه‌های اخیر","failed" to "آخرین خطای پیگیری")
             events.forEach{(key,name)->val stamp=monitor.getLong(key,0);if(stamp>0)v.addView(label(name+" • "+date(stamp),13,soft))}
             v.addView(button("تنظیم اعلان زنده",night){
@@ -1013,7 +1016,7 @@ class MainActivity: Activity() {
             })
             v.addView(label(if(exams.ready())"✓ اعلان مجاز" else "× اعلان غیرفعال"))
             v.addView(label(if(ready)"معاف از بهینه‌سازی باتری" else "احتمال تأخیر در پس‌زمینه"))
-            v.addView(label("شیائومی و پوکو • در برنامه امنیت ← تنظیمات ← افزایش سرعت ← قفل برنامه‌ها، نسخه ۷٫۴ را انتخاب کن. شروع خودکار پس‌زمینه را در تنظیمات برنامه‌ها بررسی کن و در صورت نیاز باتری را روی بدون محدودیت بگذار.",14,soft))
+            v.addView(label("شیائومی و پوکو • در برنامه امنیت ← تنظیمات ← افزایش سرعت ← قفل برنامه‌ها، نسخه ۷٫۵ را انتخاب کن. شروع خودکار پس‌زمینه را در تنظیمات برنامه‌ها بررسی کن و در صورت نیاز باتری را روی بدون محدودیت بگذار.",14,soft))
             v.addView(button("اطلاعات برنامه و مجوزها",night){
                 startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+packageName)))
             })
@@ -1109,7 +1112,7 @@ class MainActivity: Activity() {
         var hours=old?.before?:12
         var trip=old?.trip?:45
         val alerts=(old?.alerts?:setOf(1440,120,30)).toMutableSet()
-        var chosen=old?.apps?:selected.toSet()
+        var chosen=old?.apps?.takeIf{it.isNotEmpty()}?:selected.toSet()
         fun form(){
             modal("زمان امتحان • شمسی"){v,d->
                 if(old!=null)v.addView(button("جایگزینی فهرست قبلی با انتخاب فعلی قفل‌ها",night){chosen=selected.toSet();note("در بازبینی بررسی کن")})
@@ -1528,8 +1531,82 @@ class MainActivity: Activity() {
         val on=s.opt(k)==1
         put(button(title+"    •    "+if(on)"روشن" else "خاموش",if(on)lilac else panel){save(k,if(on)0 else 1)})
     }
+    private var transferring=false
+    private fun backupMenu(){
+        modal("انتقال داده‌های درسی"){v,_->
+            v.addView(label("فصل‌ها، کارت‌ها، سابقه مرور هر کارت، برنامه امتحان و یادداشت‌های «برای بعد» در فایل رمزگذاری می‌شوند. PDF، رمز همراه، برنامه‌های مسدود، مجوزها، آمار کلی و جلسه فعال منتقل نمی‌شوند.",14))
+            v.addView(label("رمز را جداگانه نگه دار. اطلاعات هم‌شناسه در مقصد تغییر نمی‌کنند. امتحان واردشده غیرفعال است تا دوباره زمان و قفل‌هایش را تأیید کنی.",14,soft))
+            fun pick(write:Boolean){
+                if(transferring){note("انتقال در حال انجام است");return}
+                val i=Intent(if(write)Intent.ACTION_CREATE_DOCUMENT else Intent.ACTION_OPEN_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE).setType(if(write)"application/octet-stream" else "*/*")
+                if(write)i.putExtra(Intent.EXTRA_TITLE,"FocusLock-"+s.day()+".flb")
+                runCatching{startActivityForResult(i,if(write)75 else 76)}.onFailure{note("انتخابگر فایل در دسترس نیست")}
+            }
+            v.addView(button("انتخاب محل ذخیره",mint){pick(true)})
+            v.addView(button("انتخاب فایل برای بازیابی",night){pick(false)})
+        }
+    }
+    private fun backupPassword(dest:Uri,write:Boolean){
+        modal(if(write)"رمز فایل جدید" else "رمز فایل قبلی"){v,d->
+            d.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            fun secret(title:String)=field(title,""){}.apply{
+                inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_NO
+                v.addView(this)
+            }
+            val first=secret("رمز • حداقل ۱۰ نویسه")
+            val second=if(write)secret("تکرار رمز") else null
+            v.addView(button(if(write)"ساخت پشتیبان" else "بررسی فایل",mint){
+                if(transferring || first.length()<10 || (second!=null && second.text.toString()!=first.text.toString())){
+                    note("طول یا تکرار رمز را بررسی کن")
+                }else{
+                    val pass=first.text.toString().toCharArray()
+                    first.text.clear();second?.text?.clear()
+                    d.dismiss();transferring=true
+                    note("در حال پردازش…")
+                    val snapshot=if(write)StudyBackup.snapshot(this) else null
+                    Thread{
+                        val result=runCatching{
+                            if(snapshot!=null){
+                                require(snapshot.getJSONArray("events").length()<=500 && snapshot.getJSONArray("units").length()<=500 && snapshot.getJSONArray("cards").length()<=3000 && snapshot.getJSONArray("later").length()<=3000)
+                                val payload=StudyBackup.seal(snapshot.toString().toByteArray(),pass)
+                                requireNotNull(contentResolver.openOutputStream(dest,"wt")).use{it.write(payload)}
+                                null
+                            }else{
+                                val bytes=java.io.ByteArrayOutputStream()
+                                requireNotNull(contentResolver.openInputStream(dest)).use{stream->
+                                    val buf=ByteArray(8192)
+                                    while(true){
+                                        val size=stream.read(buf)
+                                        if(size<0)break
+                                        require(bytes.size()+size<=StudyBackup.MAX)
+                                        bytes.write(buf,0,size)
+                                    }
+                                }
+                                org.json.JSONObject(String(StudyBackup.open(bytes.toByteArray(),pass),Charsets.UTF_8))
+                            }
+                        }
+                        pass.fill('0')
+                        runOnUiThread{
+                            transferring=false
+                            if(!isFinishing && !isDestroyed){
+                                val root=result.getOrNull()
+                                if(result.isFailure)note(if(write)"ذخیره نشد. محل فایل و حجم داده را بررسی کن." else "رمز یا فایل معتبر نیست")
+                                else if(root==null)note("فایل پشتیبان ذخیره شد")
+                                else confirm("افزودن اطلاعات تازه؟","کارت‌ها "+root.optJSONArray("cards")?.length()+"  •  فصل‌ها "+root.optJSONArray("units")?.length()+"  •  آزمون‌ها "+root.optJSONArray("events")?.length(),"افزودن"){
+                                    runCatching{StudyBackup.merge(this,root)}.onSuccess{note("تعداد موارد افزوده شده "+it)}.onFailure{note("ساختار فایل قابل بازیابی نیست")}
+                                }
+                            }
+                        }
+                    }.start()
+                }
+            })
+        }
+    }
     private fun settings(){
         put(label("استودیوی تمرکز",23))
+        put(button("پشتیبان و انتقال داده‌های درسی",mint){backupMenu()})
         put(button("اعلان‌ها و کپسول شناور",mint){effects()})
         put(button("دعوت گروهی و انتقال تقویم",lilac){exchange()})
         put(button("استراحت پنج دقیقه‌ای • تنفس و صدا",mint){calm()})
@@ -1622,6 +1699,10 @@ class MainActivity: Activity() {
     }
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
         super.onActivityResult(requestCode,resultCode,data)
+        if(requestCode in 75..76 && resultCode==RESULT_OK){
+            data?.data?.let{backupPassword(it,requestCode==75)}
+            return
+        }
         if(requestCode==74 && resultCode==RESULT_OK){
             val dest=data?.data?:return
             val body=CalendarExport.write(exams.all(),System.currentTimeMillis())

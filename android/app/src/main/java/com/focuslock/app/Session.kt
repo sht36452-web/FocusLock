@@ -34,6 +34,7 @@ class Session(val ctx: Context) {
         val earned=Plan.study(num("length"),opt("work"),opt("rest",5))
         p.edit().putBoolean("active",false).putLong(k,num(k)+earned)
             .putLong("total",num("total")+earned).putLong("count",num("count")+1).remove("pass").remove("until").apply()
+        FocusWidget.refresh(ctx)
         if(-remaining<120000L){
             Signals.send(ctx,"study","جلسه کامل شد","زمان مطالعه ثبت‌شده • "+earned/60000+" دقیقه")
             val target=opt("target",120)*60000L
@@ -52,6 +53,7 @@ class Session(val ctx: Context) {
             .remove("pass").remove("until").putLong("tries",0).apply()
         Signals.prefs(ctx).edit().putBoolean("pause",false).putBoolean("half",false).remove("blockedAt").remove("regular").apply()
         Signals.send(ctx,"study",if(scheduled)"جلسه هفتگی شروع شد" else "شروع تمرکز","مدت جلسه • "+minutes+" دقیقه")
+        FocusWidget.refresh(ctx)
         SessionMonitor.refresh(ctx)
     }
     fun waitTime()=(Rules.next(num("older"),num("reserved"))-now()).coerceAtLeast(0L)
@@ -64,6 +66,7 @@ class Session(val ctx: Context) {
             .putLong("passes",num("passes")+1).apply()
         Signals.prefs(ctx).edit().putLong("regular",end-t).apply()
         Signals.send(ctx,"pass","فرصت درسی شروع شد","زمان باقی‌مانده • "+((end-t+59999)/60000)+" دقیقه")
+        FocusWidget.refresh(ctx)
         SessionMonitor.refresh(ctx)
         return true
     }
@@ -86,6 +89,7 @@ class Session(val ctx: Context) {
     fun cancel(){
         p.edit().putBoolean("active",false).remove("pass").remove("until").remove("exit")
             .putLong("cancelled",num("cancelled")+1).apply()
+        FocusWidget.refresh(ctx)
         SessionMonitor.refresh(ctx)
     }
 }
