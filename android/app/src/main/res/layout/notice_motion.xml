@@ -1,0 +1,7 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:layoutDirection="rtl">
+<TextView android:id="@+id/signal_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:textAppearance="@android:style/TextAppearance.Material.Notification.Title" android:maxLines="1" android:ellipsize="end"/>
+<TextView android:id="@+id/signal_text" android:layout_width="match_parent" android:layout_height="wrap_content" android:textAppearance="@android:style/TextAppearance.Material.Notification" android:maxLines="2" android:ellipsize="end"/>
+<ViewFlipper android:layout_width="match_parent" android:layout_height="36dp" android:autoStart="true" android:flipInterval="3200" android:inAnimation="@android:anim/fade_in" android:outAnimation="@android:anim/fade_out">
+<TextView android:id="@+id/signal_first" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:background="#17273B" android:textColor="#8AF1DA" android:textSize="13sp" android:maxLines="1" android:ellipsize="end"/>
+<TextView android:id="@+id/signal_second" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:background="#17273B" android:textColor="#8AF1DA" android:textSize="13sp" android:maxLines="1" android:ellipsize="end"/>
+</ViewFlipper></LinearLayout>
