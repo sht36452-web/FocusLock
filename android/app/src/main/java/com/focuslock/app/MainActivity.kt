@@ -190,7 +190,7 @@ class MainActivity: Activity() {
         }
     }
     override fun onResume(){super.onResume();handler.post(tick)}
-    override fun onPause(){handler.removeCallbacks(tick);super.onPause()}
+    override fun onPause(){calmDialog?.dismiss();handler.removeCallbacks(tick);super.onPause()}
     private fun show(index:Int) {
         sheet?.dismiss()
         currentFocus?.let { getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(it.windowToken,0) }
@@ -208,7 +208,7 @@ class MainActivity: Activity() {
         header.setPadding(dp(12),0,dp(12),0)
         header.addView(ImageView(this).apply { setImageResource(R.drawable.mark) },dp(58),dp(58))
         header.part(label("FocusLock",21).apply {gravity=Gravity.RIGHT})
-        header.addView(label(if(active)"●  در حال تمرکز" else "نسخه ۵٫۱",13,mint))
+        header.addView(label(if(active)"●  در حال تمرکز" else "نسخه ۵٫۲",13,mint))
         root.addView(header)
         body=box().apply {setPadding(dp(16),0,dp(16),dp(18))}
         val scroll=ScrollView(this);viewport=scroll
@@ -330,6 +330,63 @@ class MainActivity: Activity() {
                     }
                 })
             }
+        }
+    }
+    private var calmDialog:Dialog?=null
+    private fun calm(){
+        modal("تنفس و صدای محیط"){v,d->
+            calmDialog=d
+            val phase=label("تنفس آرام",24,mint).apply{gravity=Gravity.CENTER}
+            v.addView(phase)
+            v.addView(label("۴ ثانیه دم و ۶ ثانیه بازدم، تا جایی که راحتی. با خروج از این صفحه صدا قطع می‌شود.",14,soft))
+            val started=SystemClock.elapsedRealtime()
+            val scheduled=Handler(Looper.getMainLooper())
+            val thread=java.util.concurrent.Executors.newSingleThreadExecutor()
+            val generation=java.util.concurrent.atomic.AtomicInteger()
+            fun stopSound(){generation.incrementAndGet()}
+            val cycle=object:Runnable{
+                override fun run(){
+                    val elapsed=SystemClock.elapsedRealtime()-started
+                    val sec=(elapsed/1000)%10
+                    phase.text=if(sec<4)"دم   "+(4-sec) else "بازدم   "+(10-sec)
+                    if(motion){
+                        val z=if(sec<4)1f+sec.toFloat()*.06f else 1.18f-(sec-4).toFloat()*.036f
+                        phase.animate().scaleX(z).scaleY(z).setDuration(850).start()
+                    }
+                    val now=System.currentTimeMillis()
+                    if(exams.all().any{now>=it.at && now<it.end} || elapsed>=300000L){d.dismiss();return}
+                    scheduled.postDelayed(this,1000)
+                }
+            }
+            fun noise(brown:Boolean){
+                val token=generation.incrementAndGet()
+                thread.execute{
+                    runCatching{
+                        val size=android.media.AudioTrack.getMinBufferSize(22050,4,2).coerceAtLeast(4096)
+                        val audio=android.media.AudioTrack(android.media.AudioManager.STREAM_MUSIC,22050,4,2,size,android.media.AudioTrack.MODE_STREAM)
+                        try{
+                            val buf=ShortArray(1024)
+                            val rand=java.util.Random()
+                            var sum=0.0
+                            audio.play()
+                            while(token==generation.get()){
+                                for(i in buf.indices){
+                                    val sample=rand.nextDouble()*2-1
+                                    sum=.975*sum+.025*sample
+                                    buf[i]=(if(brown)sum*4500 else sample*650).toInt().toShort()
+                                }
+                                if(audio.write(buf,0,buf.size)<0)break
+                            }
+                        }finally{audio.release()}
+                    }
+                }
+            }
+            v.addView(button("نویز قهوه‌ای",night){noise(true)})
+            v.addView(button("نویز سفید",night){noise(false)})
+            v.addView(button("قطع صدا",mint){stopSound()})
+            v.addView(button("پایان استراحت"){d.dismiss()})
+            d.setOnDismissListener{scheduled.removeCallbacksAndMessages(null);stopSound();thread.shutdownNow();calmDialog=null;if(sheet===d)sheet=null}
+            scheduled.post(cycle)
         }
     }
     private fun links(){
@@ -832,6 +889,7 @@ class MainActivity: Activity() {
     }
     private fun settings(){
         put(label("استودیوی تمرکز",23))
+        put(button("استراحت پنج دقیقه‌ای • تنفس و صدا",mint){calm()})
         put(label(if(enabled())"●   سرویس متصل است" else "○   سرویس متصل نیست",15,if(enabled())mint else lilac))
         put(button("مجوزها و رفع مشکل دسترس‌پذیری"){permissions()})
         put(label("نمایش و حرکت",17,mint))
